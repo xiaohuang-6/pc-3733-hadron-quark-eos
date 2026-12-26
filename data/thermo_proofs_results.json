@@ -1,0 +1,55 @@
+{
+  "problem": "PC-003733",
+  "sympy_version": "1.14.0",
+  "theorem1_lse_crossover": {
+    "canonical_helmholtz_saddle_obstruction": "scalar log-sum-exp adds -gamma*v_H*v_Q*(df)^2 to both f_TT and f_nn: gamma>0 breaks convexity in n_B (chi_BB<0), gamma<0 breaks concavity in T (C_V<0)",
+    "canonical_helmholtz_sign_verified": true,
+    "gamma_gt_0_unconditionally_convex": true,
+    "gamma_lt_0_stability_criterion": "|gamma| * w_H * w_Q * d^T * Hbar^{-1} * d < 1",
+    "grand_canonical_gradient_exact": true,
+    "grand_canonical_hessian_rank1_exact": true,
+    "maxwell_limit_cs2_T0_zero": true,
+    "maxwell_limit_cs2_coex_formula": "(d_n**2*s**2 - 2*d_n*d_s*n*s + d_s**2*n**2)/((T*s + mu_s*n)*(d_n**2*h11 - 2*d_n*d_s*h12 + d_s**2*h22))",
+    "maxwell_limit_cs2_equal_s_over_n_zero": true,
+    "maxwell_symmetry_exact": true,
+    "schur_det_identity_exact": true
+  },
+  "theorem2_gamma_th_and_stability": {
+    "adiabatic_cs2_2d_exact": true,
+    "arXiv_2610_18103_L594_SNM_discrepancy": "5/3 - (1/2)(n_B/m*)dm*/dn_B instead of 5/3 - (n_B/m*)dm*/dn_B",
+    "arXiv_2610_18103_L594_electron_formula": "5/3 - Y_e/3",
+    "bcs_low_T_Gamma_th_limit": "n_B*Derivative(Delta(n_B), n_B)/Delta(n_B) + 1",
+    "bcs_negative_Pth_criterion": "d ln Delta / d ln n_B < -1 drives asymptotic Gamma_th < 0 (P_th < 0); < 0 drives Gamma_th < 1",
+    "conformal_invariant_cs2_eq_1_over_3": true,
+    "cv_schur_complement_3d_exact": true,
+    "dPdT_3d_formula": "(h12*(h23*n_Q_s - h33*n_B_s) - h13*(h22*n_Q_s - h23*n_B_s) + s*(h22*h33 - h23**2))/(h22*h33 - h23**2)",
+    "dPdT_eq_minus_nB2_d_son_dnB": true,
+    "multi_species_FLT_exact_matches_jacobian": true,
+    "single_species_FLT_exact": "-n_B*Derivative(m_L(n_B), n_B)/m_L(n_B) + 5/3",
+    "ultrarelativistic_electron_Gamma_th_exact": "4/3"
+  },
+  "theorem3_lattice_and_ising": {
+    "SB_chi11BQ_Nf3": "0",
+    "SB_chi11BS_Nf3": "-1/3",
+    "SB_chi2B_Nf3": "1/3",
+    "SB_chi2Q_Nf3": "2/3",
+    "SB_chi4B_Nf3": "2/(9*pi**2)",
+    "SB_p_id_Nf3": "95*pi^2/180",
+    "arXiv_1805_05249_alpha1_slope_exact": true,
+    "arXiv_1805_05249_g_theta_ODE_residual": "0",
+    "arXiv_2102_06660_kappa2_exact": true,
+    "arXiv_2102_06660_kappa4_missing_T_ratio": "kappa4_pub / kappa4_exact = T",
+    "arXiv_2504_01881_X4_all_15_terms_exact": true,
+    "arXiv_2504_01881_lambda2_exact": true,
+    "directional_Tprime_curl_obstruction_2d": "-2*mu_B*mu_Q*(dB*lQ - dQ*lB)",
+    "directional_radial_X1_curl_nonzero": true
+  },
+  "theorem4_qhc_tidal_gw": {
+    "GW_f2_dynamical_radius_sensitivity": "d(ln f_2)/d(ln R) = -3/2",
+    "Hinderer_k2_Newtonian_formula": "(2 - y)/(2*y + 6)",
+    "Hinderer_k2_Newtonian_limit_exact": true,
+    "QHC_quintic_det_hermite": "-4*(L - U)**9",
+    "QHC_quintic_midpoint_instability_witness_Ppp": "-1/2",
+    "QHC_quintic_uniqueness_iff_U_neq_L": true
+  }
+}

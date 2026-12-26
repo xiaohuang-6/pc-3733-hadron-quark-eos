@@ -1,0 +1,30 @@
+=== PC-003733 DETERMINISTIC VERIFICATION ===
+[1/6] Pure-stdlib errata ledger validation
+ERRATA_LEDGER_VALIDATED=12/12 (major=3, moderate=3, minor=6)
+[2/6] Verify committed certified data schemas and quantitative invariants
+SCHEMA_AND_INVARIANTS_OK
+[3/6] Check Python bytecode and clean repo hygiene
+PYC_COUNT=0
+[4/6] Check secret/token/path leak hygiene
+LEAK_HITS=0
+[5/6] Optional full C++17 rebuild check (if g++ available)
+CPP_REPLAY_BYTE_IDENTICAL=OK
+[6/6] Run 16 adversarial tamper tests
+  REJECTED T01_lse_hessian_rank1
+  REJECTED T02_canonical_saddle_sign
+  REJECTED T03_electron_gamma_th
+  REJECTED T04_bcs_low_T_gamma_th
+  REJECTED T05_conformal_cs2_limit
+  REJECTED T06_2102_missing_T_ratio
+  REJECTED T07_1805_gtheta_ode
+  REJECTED T08_qhc_quintic_uniqueness
+  REJECTED T09_wb2014_max_z
+  REJECTED T10_hotqcd_p_diff
+  REJECTED T11_bcs_2512_cfl_flag
+  REJECTED T12_kan_2610_bounds
+  REJECTED T13_cpp_grid_CV_count
+  REJECTED T14_cpp_maxwell_err
+  REJECTED T15_errata_ledger_dropped
+  REJECTED T16_manifest_sha_tamper
+TAMPER_TESTS_REJECTED=16/16
+=== VERIFY_STATUS=PASS ===

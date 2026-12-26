@@ -1,0 +1,150 @@
+{
+  "problem": "PC-003733",
+  "count": 12,
+  "major_count": 3,
+  "moderate_count": 3,
+  "minor_count": 6,
+  "verified_ok_audits": [
+    "1309.5258/anc/WB-EoS.dat: 62 continuum rows, max z(eps-3p=I)=0.541, max z(eps+p=s)=0.216",
+    "1407.6387/tab_fin.tex: 55 continuum rows, max|eps-3p-I|=0.0080, max|eps+p-s|=0.0090, max|s/CV-cs2|=0.00081",
+    "1407.6387 Eq. (eosfit) L291: p_id/T^4 = 95*pi^2/180 exact for N_c=3, N_f=3 massless QCD",
+    "1805.05249 Eqs. (param1)-(param3) and c0..c3: ODE residual 0 identically, alpha1 slope exact",
+    "2504.01881 Eqs. (X4) and (generalizedlambda): all 15 quartic coefficients exact",
+    "2510.23750 Eq. (k2_explicit) L320-323: Hinderer (2008) k_2 Newtonian limit (2-y)/(2(3+y)) exact",
+    "2512.16720 Eq. (paired_single) and (result_mismatch): Laplace asymptotic matches 80-dps Arb integral"
+  ],
+  "errata": [
+    {
+      "id": "E1",
+      "arxiv": "2102.06660",
+      "file": "eos_resum_v8.tex",
+      "line": 535,
+      "severity": "major",
+      "category": "dimensional_error",
+      "literal_snippet": "\\kappa_4^{BB} (T) &= \\frac{1}{360 {{\\chi_2^B}^\\prime(T)}^3}",
+      "defect": "Missing factor of T in the denominator of kappa_4^{BB}(T); produces dimension [T] instead of dimensionless kappa_4^{BB}(T) (ratio pub/exact = T).",
+      "correction": "Replace 360 (chi_2^{B'}(T))^3 by 360 T (chi_2^{B'}(T))^3."
+    },
+    {
+      "id": "E2",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 457,
+      "severity": "major",
+      "category": "inverted_exponent",
+      "literal_snippet": "2^{-1/3} T_c^{\\text{BCS}}, & \\text{if CFL at } T=0,",
+      "defect": "Weak-coupling CFL ground state satisfies Delta_octet(0) = 2^{-1/3} Delta_2SC(0), so inverting for T_c in terms of Delta_3(0)=Delta_octet(0) gives 2^{+1/3} T_c^{BCS}, not 2^{-1/3} T_c^{BCS}; explains their ~10 MeV underprediction in App. Delta_t.",
+      "correction": "Replace 2^{-1/3} T_c^{BCS} with 2^{+1/3} T_c^{BCS} (0.71429 Delta_octet(0))."
+    },
+    {
+      "id": "E3",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 486,
+      "severity": "major",
+      "category": "numerical_discontinuity",
+      "literal_snippet": "8.944  \\dfrac{\\bar{\\mu}^2}{\\pi^{3/2}}T^\\ast \\quad (\\text{2SC})",
+      "defect": "At the exact inflection point tau*=0.903860 (2SC, Tc=0.57*Delta3), dP^Delta/dT = 6.42482 T_c = 7.10820 T* (times mu^2/pi^{3/2}), so 8.944*T* gives a +25.8% entropy jump at T*. Likewise L487 (CFL) writes 12.09*T* instead of 12.0926*T_c = 13.6431*T* (-11.4% jump at tau*=0.886352).",
+      "correction": "Use 7.1082 T* (= 6.4248 T_c) for 2SC and 13.6431 T* (= 12.0926 T_c) for CFL (Tc = 2^{+1/3}*0.57*Delta3)."
+    },
+    {
+      "id": "E4",
+      "arxiv": "2610.18103",
+      "file": "mT_qmf.tex",
+      "line": 594,
+      "severity": "moderate",
+      "category": "missing_factor",
+      "literal_snippet": "Q_i=1-\\frac{3}{2}\\frac{\\rho_i}{m_{L_i}^{*}}\\frac{dm_{L_i}^{*}}{d\\rho_{\\rm b}},",
+      "defect": "For multi-species mixtures at fixed Y_i = rho_i/rho_b, exact derivative gives rho_b (dm_{L_i}^*/drho_b)|_{Y_i}, not rho_i (dm_{L_i}^*/drho_b); misses factor 1/Y_i, yielding 5/3 - (1/2)(rho_b/m*)dm*/drho_b in SNM (contradicting L600) and 5/3 - Y_e/3 instead of 4/3 for ultrarelativistic electrons.",
+      "correction": "Replace rho_i with rho_b (or use sum_j rho_j partial m_{L_i}^*/partial rho_j)."
+    },
+    {
+      "id": "E5",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 354,
+      "severity": "moderate",
+      "category": "derivative_and_power_typo",
+      "literal_snippet": "+\\frac{1}{24}\\frac{\\partial^3 s}{\\partial T^4}\\biggr\\rvert_{\\mu_B}(T=0,\\mu_B)\\cdot T^3\\nonumber\\\\",
+      "defect": "Simultaneously writes fourth derivative w.r.t. T (d^3 s / dT^4) and T^3 instead of T^4 in the O(T^4) term of P^{Taylor}.",
+      "correction": "Replace with +(1/24) (partial^3 s / partial T^3)|_{mu_B}(T=0, mu_B) * T^4."
+    },
+    {
+      "id": "E6",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 337,
+      "severity": "moderate",
+      "category": "singular_definition",
+      "literal_snippet": "\\tilde{c}_i(\\mu_B)=& \\frac{\\partial^i (P/T^4)}{\\partial (T/\\mu_B)^i}\\biggr\\rvert_{\\mu_B}(T=0,\\mu_B).",
+      "defect": "P(0, mu_B)/T^4 diverges as T^{-4} at T=0, so the derivatives of the total P/T^4 at T=0 are undefined.",
+      "correction": "Replace P/T^4 by the thermal remainder [P(T, mu_B) - P(0, mu_B)] / T^4 (or define c_i directly via derivatives of P w.r.t. T)."
+    },
+    {
+      "id": "E7",
+      "arxiv": "1309.5258",
+      "file": "eos_16.tex",
+      "line": 515,
+      "severity": "minor",
+      "category": "documentation_omission",
+      "literal_snippet": "\\frac{I(T)}{T^4} = \\exp(-h_1/t-h_2/t^2)\\cdot",
+      "defect": "Uses dimensionless temperature variable t without defining t = T / (200 MeV) in the article text (carried over implicitly from Borsanyi et al. 2010).",
+      "correction": "Explicitly state t = T / (200 MeV) immediately after Eq. (fit_function)."
+    },
+    {
+      "id": "E8",
+      "arxiv": "1805.05249",
+      "file": "replacement.tex",
+      "line": 198,
+      "severity": "minor",
+      "category": "notation_typo",
+      "literal_snippet": "h = (\\partial F/ \\partial M)_h",
+      "defect": "Holds h fixed while defining h; should hold reduced temperature r fixed. Subsequent ODE (L200) and c0..c3 (L208-211) are exact.",
+      "correction": "Replace (partial F / partial M)_h with (partial F / partial M)_r."
+    },
+    {
+      "id": "E9",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 343,
+      "severity": "minor",
+      "category": "missing_operator",
+      "literal_snippet": "+\\frac{1}{6}c_3(\\mu_B)T^3\\nonumber\\\\&\\frac{1}{24}c_4(\\mu_B)T^4",
+      "defect": "Missing plus sign before (1/24) c_4(mu_B) T^4.",
+      "correction": "Insert '+' before \\frac{1}{24} c_4(\\mu_B) T^4."
+    },
+    {
+      "id": "E10",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 494,
+      "severity": "minor",
+      "category": "notation_typo",
+      "literal_snippet": "the derivatives $c_n=\\partial P/\\partial T$ at zero temperature",
+      "defect": "Omits derivative order n in summary prose definition of c_n.",
+      "correction": "Replace with c_n = partial^n P / partial T^n."
+    },
+    {
+      "id": "E11",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 1020,
+      "severity": "minor",
+      "category": "notation_typo",
+      "literal_snippet": "\\frac{\\partial s^2(T,\\vec{\\mu})}{\\partial T^2}",
+      "defect": "Misplaced superscripts on s (also L1024 partial s^3 / partial T^3) denote derivatives of s^2, s^3 instead of higher derivatives of s.",
+      "correction": "Replace with partial^2 s / partial T^2 and partial^3 s / partial T^3."
+    },
+    {
+      "id": "E12",
+      "arxiv": "2512.16720",
+      "file": "main.tex",
+      "line": 935,
+      "severity": "minor",
+      "category": "typo_and_rounding",
+      "literal_snippet": "which is true for isopsin-symmetric matter",
+      "defect": "Spelling typo 'isopsin-symmetric' (also L479/L994 reports CFL tau* = 0.8889 vs exact 0.8864 for Tc=2^{+1/3}*0.57*Delta3 or 0.8871 for 2^{+1/3}*e^gamma/pi).",
+      "correction": "Correct spelling to 'isospin-symmetric' and quote CFL tau* = 0.8864 (or 0.8871 with exact e^gamma/pi)."
+    }
+  ]
+}
