@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""16 adversarial tamper tests for PC-003733 verification artifacts.
+"""19 adversarial tamper tests for PC-003733 verification artifacts.
 
 Copies required repo artifacts into a temporary directory, injects one targeted
 corruption per test, and asserts that validate_repo() rejects EVERY tampered copy.
@@ -85,18 +85,53 @@ def validate_repo(root):
     gc = eos["grid_certification"]
     N = gc["total_points"]
     assert N >= 1000, "grid too small"
+    assert gc["converged_count"] == N, "unconverged grid point found"
+    assert gc["max_rel_err"] < 1e-9, "grid max_rel_err too large"
     assert gc["CV_positive_count"] == N, "CV < 0 found"
     assert gc["chiBB_positive_count"] == N, "chiBB < 0 found"
     assert gc["detH2_positive_count"] == N, "detH2 < 0 found"
     assert gc["cs2_causal_positive_count"] == N, "cs2 out of (0,1]"
     assert gc["max_maxwell_rel_err_fd"] < 1.5e-2, "Maxwell FD error too large"
 
+    tc = eos["tov_table_convergence"]
+    assert tc["total_rows"] >= 400, "too few TOV rows"
+    assert tc["max_rel_nB_err"] < 1e-9, "TOV nB convergence failed"
+    assert tc["max_rel_Q_err"] < 1e-9, "TOV charge neutrality failed"
+    assert tc["max_rel_YL_err"] < 1e-9, "TOV trapped YL failed"
+    assert tc["max_abs_sb_err"] < 1e-3, "TOV entropy convergence failed"
+    assert tc["all_monotone_P"] is True, "TOV P not monotone"
+    assert tc["all_monotone_eps"] is True, "TOV eps not monotone"
+    assert tc["all_monotone_wQ"] is True, "TOV wQ not monotone"
+
     st1b = eos["theorem1b_schur_test"]
     assert st1b["detH2_subcritical_0p7"] > 0.0, "Theorem 1b subcritical not positive"
     assert st1b["detH2_supercritical_1p3"] < 0.0, "Theorem 1b supercritical not negative"
 
-    cold_Mmax = eos["tov_isentropic_beta_eq"][0]["Mmax"]
-    assert cold_Mmax >= 2.0, f"cold Mmax {cold_Mmax} < 2.0 M_sun"
+    seqs = eos["tov_isentropic_beta_eq"]
+    cold_seq = seqs[0]
+    assert cold_seq["Mmax"] >= 2.0, f"cold Mmax {cold_seq['Mmax']} < 2.0 M_sun"
+    assert cold_seq["wQ_1n0"] < 0.01, "cold wQ(n0) too large"
+    assert cold_seq["wQc_Mmax"] > 0.5, "cold core not quark-dominated"
+    for srow in seqs:
+        assert srow["wQ_monotone"] is True, "isentrope wQ not monotone"
+        assert srow["wQc_Mmax"] > 0.5, "core not quark-dominated"
+        assert srow["R_14"] > 0.0 and srow["R_16"] > 0.0, "missing R_14/R_16"
+
+    # Verify all 12 ad hoc thermal-supplement rows have real (non-placeholder) R_16 & M_th_BBJ
+    adhoc = eos["adhoc_gamma_th_comparison"]
+    assert len(adhoc) == 12, "adhoc count != 12"
+    mth_by_s = {srow["s_over_nB"]: srow["M_th_BBJ"] for srow in seqs}
+    for row in adhoc:
+        assert row["R_16"] > 0.0, "adhoc R_16 placeholder 0"
+        assert row["M_th_BBJ"] > 0.0, "adhoc M_th_BBJ placeholder 0"
+        assert row["Mmax"] > 0.0, "adhoc Mmax <= 0"
+        assert abs(row["dMth_mic_minus_adhoc"] - (mth_by_s[row["s_over_nB"]] - row["M_th_BBJ"])) < 1e-4, "adhoc dMth mismatch"
+
+    for row in eos["profile_Ye030_T20_2SC_ablation"]:
+        if row["eps_th"] <= 1e-6:
+            assert row["Gth"] is None, "negative eps_th should have Gth=null"
+        else:
+            assert row["Gth"] is not None and abs(row["Gth"]) < 100.0, "Gth sentinel outlier"
     sat = eos["rmf_saturation"]
     assert 0.13 <= sat["n0_sat_fm3"] <= 0.18, "RMF n0 out of range"
     assert -19.5 <= sat["EA_MeV"] <= -13.5, "RMF E/A out of range"
@@ -159,6 +194,9 @@ def run_tamper_suite():
         ("T14_cpp_maxwell_err", "data/crossover_eos_results.json", lambda d: d["grid_certification"].__setitem__("max_maxwell_rel_err_fd", 5e-2)),
         ("T15_errata_ledger_dropped", "data/errata_ledger.json", lambda d: d["errata"].pop()),
         ("T16_manifest_sha_tamper", "proof.md", None),
+        ("T17_tov_unconverged_nB", "data/crossover_eos_results.json", lambda d: d["tov_table_convergence"].__setitem__("max_rel_nB_err", 0.5)),
+        ("T18_nonmonotonic_wQ", "data/crossover_eos_results.json", lambda d: d["tov_isentropic_beta_eq"][0].__setitem__("wQ_monotone", False)),
+        ("T19_adhoc_R16_placeholder", "data/crossover_eos_results.json", lambda d: d["adhoc_gamma_th_comparison"][0].__setitem__("R_16", 0.0)),
     ]
     rejected = 0
     for name, rel, fn in tests:
@@ -183,7 +221,7 @@ def run_tamper_suite():
                 rejected += 1
                 print(f"  REJECTED {name}")
     print(f"TAMPER_TESTS_REJECTED={rejected}/{len(tests)}")
-    assert rejected == len(tests) == 16
+    assert rejected == len(tests) == 19
 
 
 if __name__ == "__main__":

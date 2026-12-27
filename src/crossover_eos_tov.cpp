@@ -22,6 +22,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -350,9 +351,9 @@ PhaseOut eval_hadronic(double T, double muB, double muQ, const RMFParams& prm) {
     if (solve_rmf_branch(T, muB, muQ, prm, 0.0, 0.0, 0.0, cand)) {
         best = cand; have = true;
     }
-    if (muB > 860.0) {
-        double s_g = std::min(620.0, 260.0 + 0.35 * (muB - 900.0));
-        double w_g = std::max(50.0, 0.45 * (muB - 860.0));
+    if (muB > 860.0 || (T >= 15.0 && muB > 550.0)) {
+        double s_g = std::min(620.0, 260.0 + 0.35 * std::max(0.0, muB - 900.0));
+        double w_g = std::max(10.0, 0.45 * std::max(0.0, muB - 860.0));
         double r_g = std::clamp(0.15 * muQ, -80.0, 80.0);
         if (solve_rmf_branch(T, muB, muQ, prm, s_g, w_g, r_g, cand)) {
             if (!have || cand.P > best.P) { best = cand; have = true; }
@@ -365,14 +366,14 @@ PhaseOut eval_hadronic(double T, double muB, double muQ, const RMFParams& prm) {
 // 2. Quark branch: 3-flavor (u,d,s) vector-repulsive + self-consistent BCS 2SC
 // ---------------------------------------------------------------------------
 struct QuarkParams {
-    double B_fourth = 156.0;    // MeV (bag constant B = 156^4 / hbarc^3 ~ 77.1 MeV/fm^3; genuine crossover in 3-6 n0!)
-    double G_V = 6.5e-6;        // MeV^-2 (repulsive vector coupling -> M_max >= 2.1 M_sun, causal)
-    double H_D = 3.8e-6;        // MeV^-2 (2SC diquark coupling -> active pairing in NS core!)
-    double Lambda_D = 620.0;    // MeV (pairing shell cutoff)
+    double B_fourth = 170.0;    // MeV (bag constant B = 170^4 / hbarc^3 ~ 108.8 MeV/fm^3; P_Q < 0 & w_Q < 1e-3 at n0!)
+    double G_V = 4.5e-6;        // MeV^-2 (vector repulsion -> M_max >= 2.0 M_sun, strictly monotonic crossover, causal)
+    double H_D = 0.0;           // MeV^-2 (baseline unpaired TOV tables; avoids T=0.5 MeV Clogston jump; 2SC tested separately at T>=20 MeV)
+    double Lambda_D = 620.0;    // MeV (pairing shell cutoff for finite-T 2SC ablation & BCS melting check)
     double m_u = M_U;
     double m_d = M_U;
     double m_s = M_S;
-    bool enable_2sc = true;
+    bool enable_2sc = false;
     bool enable_gluons = true;
 };
 
@@ -689,7 +690,7 @@ LeptonOut eval_lepton(double T, double mu, double m, double g_deg) {
 struct EOSParams {
     RMFParams rmf;
     QuarkParams qp;
-    double gamma = 0.22; // (MeV/fm^3)^-1; > 0 => provably convex & suppresses crust pressure leak!
+    double gamma = 0.30; // (MeV/fm^3)^-1; > 0 => provably convex & suppresses low-density quark leakage (w_Q < 1e-3 at n0)
 };
 
 struct CrossOut {
@@ -731,6 +732,8 @@ struct FullState {
     double T = 0, nB = 0, Ye = 0, muB = 0, muQ = 0, mu_e = 0, mu_nu = 0;
     double P = 0, eps = 0, s = 0, wQ = 0, Delta = 0, M_eff = 0;
     double CV = 0, chiBB = 0, detH2 = 0, cs2 = 0, dPdT_nB = 0;
+    double rel_err = 1e9;
+    bool converged = false;
 };
 
 double solve_mue(double T, double target_ne, double m = MASS_E, double g_deg = 2.0) {
@@ -788,45 +791,71 @@ void compute_fixed_Ye_thermo(double T, double muB, double muQ, double mu_e, doub
     st.cs2 = (std::fabs(deps_ad) > 1e-24) ? (dP_ad / deps_ad) : 0.0;
 }
 
-FullState solve_nB_T_Ye(double nB_target, double T, double Ye, const EOSParams& ep) {
-    // Bracket smartly on log-density slope
-    double muB = 940.0 + 130.0 * (nB_target / N0_SAT - 0.5);
-    double muQ = -120.0 * (0.5 - Ye);
+static bool try_solve_nB_T_Ye(double nB_target, double T, double Ye, const EOSParams& ep,
+                              double muB, double muQ, FullState& st) {
     double nQ_target = Ye * nB_target;
-    for (int it = 0; it < 45; ++it) {
+    double scale = std::max(1e-12, nB_target);
+    bool ok = false;
+    double rel = 1e9;
+    for (int it = 0; it < 80; ++it) {
         CrossOut co = eval_crossover(T, muB, muQ, ep);
         double f0 = co.nB - nB_target, f1 = co.nQ - nQ_target;
-        if (std::max(std::fabs(f0), std::fabs(f1)) / std::max(1e-6, nB_target) < 1e-10) break;
+        rel = std::max(std::fabs(f0), std::fabs(f1)) / scale;
+        if (rel < 1e-10) { ok = true; break; }
         double j00 = co.h[1][1], j01 = co.h[1][2], j11 = co.h[2][2];
         double det = j00 * j11 - j01 * j01;
-        if (det <= 1e-24) { muB += 20.0; continue; }
+        if (det <= 1e-28) return false;
         double dB = -(j11 * f0 - j01 * f1) / det;
         double dQ = -(-j01 * f0 + j00 * f1) / det;
         double ms = std::max(std::fabs(dB), std::fabs(dQ));
-        double alpha = (ms > 120.0) ? (120.0 / ms) : 1.0;
+        double alpha = (ms > 100.0) ? (100.0 / ms) : 1.0;
         double res0 = f0 * f0 + f1 * f1;
-        for (int ls = 0; ls < 8; ++ls) {
+        bool improved = false;
+        for (int ls = 0; ls < 16; ++ls) {
             CrossOut ct = eval_crossover(T, muB + alpha * dB, muQ + alpha * dQ, ep);
             double tf0 = ct.nB - nB_target, tf1 = ct.nQ - nQ_target;
-            if (tf0 * tf0 + tf1 * tf1 < res0) break;
+            if (tf0 * tf0 + tf1 * tf1 < res0) { improved = true; break; }
             alpha *= 0.5;
         }
+        if (!improved) return false;
         muB += alpha * dB; muQ += alpha * dQ;
     }
+    if (!ok) return false;
     CrossOut co = eval_crossover(T, muB, muQ, ep);
     double mu_e = solve_mue(T, nQ_target, MASS_E, 2.0);
     LeptonOut el = eval_lepton(T, mu_e, MASS_E, 2.0);
-    FullState st;
     compute_fixed_Ye_thermo(T, muB, muQ, mu_e, Ye, co, el, st);
+    st.rel_err = std::max(std::fabs(co.nB - nB_target), std::fabs(co.nQ - nQ_target)) / scale;
+    st.converged = (st.rel_err < 1e-9);
+    return st.converged;
+}
+
+FullState solve_nB_T_Ye(double nB_target, double T, double Ye, const EOSParams& ep,
+                        double muB_hint = -1.0, double muQ_hint = 0.0, bool has_hint = false) {
+    FullState st;
+    if (has_hint && try_solve_nB_T_Ye(nB_target, T, Ye, ep, muB_hint, muQ_hint, st)) return st;
+    double b0 = 940.0 + 130.0 * (nB_target / N0_SAT - 0.5);
+    double q0 = -120.0 * (0.5 - Ye);
+    std::vector<std::pair<double, double>> starts = {
+        {b0, q0},
+        {900.0 + 100.0 * (nB_target / N0_SAT - 0.5), q0},
+        {800.0 + 120.0 * (nB_target / N0_SAT - 0.5), 0.5 * q0},
+        {1050.0 + 110.0 * (nB_target / N0_SAT - 1.0), -60.0 * (0.5 - Ye)},
+        {650.0 + 120.0 * (nB_target / N0_SAT - 0.5), 20.0 * (Ye - 0.25)},
+    };
+    for (auto [mb, mq] : starts) {
+        if (try_solve_nB_T_Ye(nB_target, T, Ye, ep, mb, mq, st)) return st;
+    }
+    st.converged = false;
     return st;
 }
 
-FullState solve_beta_eq(double nB_target, double T, double YL_trapped, bool trapped, const EOSParams& ep,
-                        double muB_init = -1.0, double muQ_init = -100.0, double munu_init = 80.0) {
-    double muB = (muB_init > 0.0) ? muB_init : (950.0 + 140.0 * (nB_target / N0_SAT - 0.5));
-    double muQ = muQ_init;
-    double mu_nu = trapped ? munu_init : 0.0;
-    for (int it = 0; it < 45; ++it) {
+static bool try_solve_beta_eq(double nB_target, double T, double YL_trapped, bool trapped,
+                              const EOSParams& ep, double muB, double muQ, double mu_nu,
+                              FullState& st) {
+    double scale = std::max(1e-12, nB_target);
+    bool ok = false;
+    for (int it = 0; it < 80; ++it) {
         double mu_e = -muQ + mu_nu;
         CrossOut co = eval_crossover(T, muB, muQ, ep);
         LeptonOut el = eval_lepton(T, mu_e, MASS_E, 2.0);
@@ -837,12 +866,12 @@ FullState solve_beta_eq(double nB_target, double T, double YL_trapped, bool trap
         double f1 = co.nQ - n_lep;
         double f2 = trapped ? (n_lep + nu.n - YL_trapped * nB_target) : 0.0;
         double res0 = f0 * f0 + f1 * f1 + f2 * f2;
-        if (std::max({std::fabs(f0), std::fabs(f1), std::fabs(f2)}) / std::max(1e-6, nB_target) < 1e-10) break;
+        if (std::max({std::fabs(f0), std::fabs(f1), std::fabs(f2)}) / scale < 1e-10) { ok = true; break; }
         double dB = 0, dQ = 0, dnu = 0;
         if (!trapped) {
             double j00 = co.h[1][1], j01 = co.h[1][2], j11 = co.h[2][2] + el.P_mm + ml.P_mm;
             double det = j00 * j11 - j01 * j01;
-            if (det <= 1e-24) { muB += 20.0; continue; }
+            if (det <= 1e-28) return false;
             dB = -(j11 * f0 - j01 * f1) / det;
             dQ = -(-j01 * f0 + j00 * f1) / det;
         } else {
@@ -858,7 +887,7 @@ FullState solve_beta_eq(double nB_target, double T, double YL_trapped, bool trap
                     if (std::fabs(J[r][k]) > std::fabs(J[piv][k])) piv = r;
                 if (piv != k)
                     for (int j = k; j < 4; ++j) std::swap(J[k][j], J[piv][j]);
-                if (std::fabs(J[k][k]) < 1e-24) { muB += 20.0; goto next_it; }
+                if (std::fabs(J[k][k]) < 1e-28) return false;
                 for (int r = k + 1; r < 3; ++r) {
                     double fc = J[r][k] / J[k][k];
                     for (int j = k; j < 4; ++j) J[r][j] -= fc * J[k][j];
@@ -872,53 +901,108 @@ FullState solve_beta_eq(double nB_target, double T, double YL_trapped, bool trap
             }
             dB = d[0]; dQ = d[1]; dnu = d[2];
         }
-        {
-            double ms = std::max({std::fabs(dB), std::fabs(dQ), std::fabs(dnu)});
-            double alpha = (ms > 120.0) ? (120.0 / ms) : 1.0;
-            for (int ls = 0; ls < 8; ++ls) {
-                double tB = muB + alpha * dB, tQ = muQ + alpha * dQ, tnu = mu_nu + alpha * dnu;
-                double tme = -tQ + tnu;
-                CrossOut ct = eval_crossover(T, tB, tQ, ep);
-                LeptonOut et = eval_lepton(T, tme, MASS_E, 2.0);
-                LeptonOut mt = eval_lepton(T, tme, MASS_MU, 2.0);
-                LeptonOut nt = trapped ? eval_lepton(T, tnu, 0.0, 1.0) : LeptonOut{};
-                double nl = et.n + mt.n;
-                double g0 = ct.nB - nB_target, g1 = ct.nQ - nl;
-                double g2 = trapped ? (nl + nt.n - YL_trapped * nB_target) : 0.0;
-                if (g0 * g0 + g1 * g1 + g2 * g2 < res0) break;
-                alpha *= 0.5;
-            }
-            muB += alpha * dB; muQ += alpha * dQ; mu_nu += alpha * dnu;
+        double ms = std::max({std::fabs(dB), std::fabs(dQ), std::fabs(dnu)});
+        double alpha = (ms > 100.0) ? (100.0 / ms) : 1.0;
+        bool improved = false;
+        for (int ls = 0; ls < 16; ++ls) {
+            double tB = muB + alpha * dB, tQ = muQ + alpha * dQ, tnu = mu_nu + alpha * dnu;
+            double tme = -tQ + tnu;
+            CrossOut ct = eval_crossover(T, tB, tQ, ep);
+            LeptonOut et = eval_lepton(T, tme, MASS_E, 2.0);
+            LeptonOut mt = eval_lepton(T, tme, MASS_MU, 2.0);
+            LeptonOut nt = trapped ? eval_lepton(T, tnu, 0.0, 1.0) : LeptonOut{};
+            double nl = et.n + mt.n;
+            double g0 = ct.nB - nB_target, g1 = ct.nQ - nl;
+            double g2 = trapped ? (nl + nt.n - YL_trapped * nB_target) : 0.0;
+            if (g0 * g0 + g1 * g1 + g2 * g2 < res0) { improved = true; break; }
+            alpha *= 0.5;
         }
-    next_it:;
+        if (!improved) return false;
+        muB += alpha * dB; muQ += alpha * dQ; mu_nu += alpha * dnu;
     }
+    if (!ok) return false;
     double mu_e = -muQ + mu_nu;
     CrossOut co = eval_crossover(T, muB, muQ, ep);
     LeptonOut el = eval_lepton(T, mu_e, MASS_E, 2.0);
     LeptonOut ml = eval_lepton(T, mu_e, MASS_MU, 2.0);
     LeptonOut nu = trapped ? eval_lepton(T, mu_nu, 0.0, 1.0) : LeptonOut{};
-    FullState st;
-    st.T = T; st.nB = co.nB; st.Ye = (el.n + ml.n) / std::max(1e-18, co.nB);
+    double n_lep = el.n + ml.n;
+    double f0 = co.nB - nB_target;
+    double f1 = co.nQ - n_lep;
+    double f2 = trapped ? (n_lep + nu.n - YL_trapped * nB_target) : 0.0;
+    st.rel_err = std::max({std::fabs(f0), std::fabs(f1), std::fabs(f2)}) / scale;
+    st.converged = (st.rel_err < 1e-9);
+    if (!st.converged) return false;
+    st.T = T; st.nB = co.nB; st.Ye = n_lep / std::max(1e-18, co.nB);
     st.muB = muB; st.muQ = muQ; st.mu_e = mu_e; st.mu_nu = mu_nu;
     st.P = co.P + el.P + ml.P + nu.P;
     st.s = co.s + el.s + ml.s + nu.s;
-    st.eps = T * st.s + muB * co.nB + mu_nu * (el.n + ml.n + nu.n) - st.P;
+    st.eps = T * st.s + muB * co.nB + mu_nu * (n_lep + nu.n) - st.P;
     st.wQ = co.wQ; st.Delta = co.Delta; st.M_eff = co.M_eff;
+    return true;
+}
+
+FullState solve_beta_eq(double nB_target, double T, double YL_trapped, bool trapped, const EOSParams& ep,
+                        double muB_init = -1.0, double muQ_init = -100.0, double munu_init = 80.0) {
+    FullState st;
+    if (muB_init > 0.0 && try_solve_beta_eq(nB_target, T, YL_trapped, trapped, ep, muB_init, muQ_init, trapped ? munu_init : 0.0, st))
+        return st;
+    double b0 = 950.0 + 140.0 * (nB_target / N0_SAT - 0.5);
+    std::vector<std::tuple<double, double, double>> starts = {
+        {b0, -90.0, trapped ? 80.0 : 0.0},
+        {930.0 + 100.0 * (nB_target / N0_SAT - 0.5), -50.0, trapped ? 60.0 : 0.0},
+        {860.0 + 120.0 * (nB_target / N0_SAT - 0.5), -30.0, trapped ? 100.0 : 0.0},
+        {750.0 + 130.0 * (nB_target / N0_SAT - 0.5), -10.0, trapped ? 120.0 : 0.0},
+        {1020.0 + 120.0 * (nB_target / N0_SAT - 1.0), -110.0, trapped ? 140.0 : 0.0},
+    };
+    for (auto [mb, mq, mn] : starts) {
+        if (try_solve_beta_eq(nB_target, T, YL_trapped, trapped, ep, mb, mq, mn, st)) return st;
+    }
+    st.converged = false;
     return st;
 }
 
 FullState solve_beta_eq_isentropic(double nB_target, double s_per_b_target, double YL_trapped,
-                                   bool trapped, const EOSParams& ep) {
-    if (s_per_b_target <= 0.02) return solve_beta_eq(nB_target, 0.5, YL_trapped, trapped, ep);
+                                   bool trapped, const EOSParams& ep,
+                                   double muB_hint = -1.0, double muQ_hint = -90.0, double munu_hint = 80.0) {
+    if (s_per_b_target <= 0.02)
+        return solve_beta_eq(nB_target, 0.5, YL_trapped, trapped, ep, muB_hint, muQ_hint, munu_hint);
     double lo = 0.5, hi = 130.0;
-    for (int it = 0; it < 26; ++it) {
-        double mid = 0.5 * (lo + hi);
-        FullState st = solve_beta_eq(nB_target, mid, YL_trapped, trapped, ep);
-        double sb = st.s / std::max(1e-18, st.nB);
-        if (sb < s_per_b_target) lo = mid; else hi = mid;
-        if (hi - lo < 1e-3) break;
+    FullState st_lo = solve_beta_eq(nB_target, lo, YL_trapped, trapped, ep, muB_hint, muQ_hint, munu_hint);
+    FullState st_hi = solve_beta_eq(nB_target, hi, YL_trapped, trapped, ep, muB_hint, muQ_hint, munu_hint);
+    double sb_lo = st_lo.converged ? (st_lo.s / st_lo.nB) : -1.0;
+    double sb_hi = st_hi.converged ? (st_hi.s / st_hi.nB) : -1.0;
+    if (!st_lo.converged || !st_hi.converged || sb_lo > s_per_b_target || sb_hi < s_per_b_target) {
+        // Scan a coarse T bracket to find a valid bracketing interval
+        double prev_T = -1.0, prev_sb = -1.0;
+        bool bracketed = false;
+        for (int k = 0; k <= 26; ++k) {
+            double T = 1.0 + 5.0 * k;
+            FullState st = solve_beta_eq(nB_target, T, YL_trapped, trapped, ep, muB_hint, muQ_hint, munu_hint);
+            if (!st.converged) continue;
+            double sb = st.s / st.nB;
+            if (prev_T > 0.0 && prev_sb <= s_per_b_target && sb >= s_per_b_target) {
+                lo = prev_T; hi = T; bracketed = true; break;
+            }
+            prev_T = T; prev_sb = sb;
+        }
+        if (!bracketed) { FullState bad; bad.converged = false; return bad; }
     }
-    return solve_beta_eq(nB_target, 0.5 * (lo + hi), YL_trapped, trapped, ep);
+    FullState best;
+    for (int it = 0; it < 36; ++it) {
+        double mid = 0.5 * (lo + hi);
+        FullState st = solve_beta_eq(nB_target, mid, YL_trapped, trapped, ep, muB_hint, muQ_hint, munu_hint);
+        if (!st.converged) { hi = mid; continue; }
+        best = st;
+        muB_hint = st.muB; muQ_hint = st.muQ; munu_hint = st.mu_nu;
+        double sb = st.s / st.nB;
+        if (std::fabs(sb - s_per_b_target) < 1e-5) return st;
+        if (sb < s_per_b_target) lo = mid; else hi = mid;
+        if (hi - lo < 1e-4) break;
+    }
+    if (best.converged && std::fabs(best.s / best.nB - s_per_b_target) < 1e-3) return best;
+    best.converged = false;
+    return best;
 }
 
 struct EOSSample { double nB, P, eps, T, wQ, Delta; };
@@ -940,13 +1024,13 @@ double interp_eps_of_P(const std::vector<EOSSample>& tab, double P) {
 
 struct TOVStar { double Pc = 0, M = 0, R = 0, nBc = 0, Tc = 0, wQc = 0; };
 
-TOVStar solve_tov(const std::vector<EOSSample>& tab, double Pc, double nBc, double Tc, double wQc) {
-    double P_surf = std::max(1e-7, tab.front().P * 1e-2);
+TOVStar solve_tov(const std::vector<EOSSample>& tab, double Pc, double nBc, double Tc, double wQc,
+                  double dr = 0.005, double P_surf_override = -1.0) {
+    double P_surf = (P_surf_override > 0.0) ? P_surf_override : std::max(1e-11, tab.front().P * 1e-2);
     double r = 1e-3;
     double p_geo = Pc * MEVFM3_TO_KM2;
     double e_geo = interp_eps_of_P(tab, Pc) * MEVFM3_TO_KM2;
     double m_km = (4.0 * PI / 3.0) * e_geo * r * r * r;
-    double dr = 0.01;
     auto rhs = [&](double rr, double mm, double pp) -> std::pair<double, double> {
         if (pp <= 0.0) return {0.0, 0.0};
         double e_m = interp_eps_of_P(tab, pp / MEVFM3_TO_KM2) * MEVFM3_TO_KM2;
@@ -956,7 +1040,8 @@ TOVStar solve_tov(const std::vector<EOSSample>& tab, double Pc, double nBc, doub
         return {dm, -(e_m + pp) * (mm + 4.0 * PI * rr * rr * rr * pp) / denom};
     };
     double P_s_geo = P_surf * MEVFM3_TO_KM2;
-    for (int step = 0; step < 5000 && p_geo > P_s_geo; ++step) {
+    int max_steps = static_cast<int>(100.0 / dr) + 1000;
+    for (int step = 0; step < max_steps && p_geo > P_s_geo; ++step) {
         double h = dr;
         auto k1 = rhs(r, m_km, p_geo);
         if (p_geo + 0.5 * h * k1.second <= P_s_geo) h = 0.25 * dr;
@@ -974,9 +1059,44 @@ TOVStar solve_tov(const std::vector<EOSSample>& tab, double Pc, double nBc, doub
     return {Pc, m_km / MSUN_KM, r, nBc, Tc, wQc};
 }
 
+// Thermodynamically exact matched two-piece analytic cold crust (BPS/SLy-like polytrope)
+// attached continuously in (nB, P, eps) below n_cc via d(eps/nB) = -P d(1/nB):
+//   inner crust: n_drip <= nB < n_cc (Gamma_1 = 1.28), n_drip = 2.6e-4 fm^-3
+//   outer crust: 1e-7 fm^-3 <= nB < n_drip (Gamma_0 = 4/3, relativistic electrons)
+std::vector<EOSSample> attach_analytic_crust(const std::vector<EOSSample>& core,
+                                             double Gam_inner = 1.28, double Gam_outer = 4.0 / 3.0) {
+    double n_cc = core.front().nB, P_cc = core.front().P, e_cc = core.front().eps;
+    double n_drip = 2.6e-4; // fm^-3
+    double n_min = 1.0e-7;  // fm^-3
+    double K1 = P_cc / std::pow(n_cc, Gam_inner);
+    double mu1 = (e_cc - P_cc / (Gam_inner - 1.0)) / n_cc;
+    double P_d = K1 * std::pow(n_drip, Gam_inner);
+    double e_d = mu1 * n_drip + P_d / (Gam_inner - 1.0);
+    double K0 = P_d / std::pow(n_drip, Gam_outer);
+    double mu0 = (e_d - P_d / (Gam_outer - 1.0)) / n_drip;
+    std::vector<EOSSample> out;
+    out.reserve(core.size() + 80);
+    for (int j = 0; j < 30; ++j) {
+        double nb = n_min * std::pow(n_drip / n_min, double(j) / 30.0);
+        double P = K0 * std::pow(nb, Gam_outer);
+        double eps = mu0 * nb + P / (Gam_outer - 1.0);
+        out.push_back({nb, P, eps, core.front().T, 0.0, 0.0});
+    }
+    for (int j = 0; j < 50; ++j) {
+        double nb = n_drip * std::pow(n_cc / n_drip, double(j) / 50.0);
+        double P = K1 * std::pow(nb, Gam_inner);
+        double eps = mu1 * nb + P / (Gam_inner - 1.0);
+        out.push_back({nb, P, eps, core.front().T, 0.0, 0.0});
+    }
+    for (const auto& s : core) out.push_back(s);
+    return out;
+}
+
 struct SeqSummary {
     double Mmax = 0, R_Mmax = 0, nBc_Mmax = 0, Tc_Mmax = 0, wQc_Mmax = 0;
     double R_14 = 0, R_16 = 0, R_18 = 0, R_20 = 0, M_th_BBJ = 0;
+    double M_min_core = 0, wQ_1n0 = 0, wQ_max = 0, n_min_n0 = 0, P_surf = 0;
+    bool wQ_monotone = true;
 };
 
 double interp_R_at_M(const std::vector<TOVStar>& seq, int imax, double Mtarget) {
@@ -989,18 +1109,23 @@ double interp_R_at_M(const std::vector<TOVStar>& seq, int imax, double Mtarget) 
     return 0.0;
 }
 
-SeqSummary run_tov_seq(const std::vector<EOSSample>& tab) {
+SeqSummary run_tov_seq(const std::vector<EOSSample>& tab, double dr = 0.005,
+                       double min_Pc_n0 = 0.60, double P_surf_override = -1.0) {
     std::vector<TOVStar> seq;
     int imax = 0;
     double Mmax = 0.0;
+    double P_surf = (P_surf_override > 0.0) ? P_surf_override : std::max(1e-11, tab.front().P * 1e-2);
     for (size_t i = 0; i < tab.size(); ++i) {
-        if (tab[i].nB < 0.85 * N0_SAT) continue;
-        TOVStar st = solve_tov(tab, tab[i].P, tab[i].nB, tab[i].T, tab[i].wQ);
+        if (tab[i].nB < min_Pc_n0 * N0_SAT - 1e-9) continue;
+        TOVStar st = solve_tov(tab, tab[i].P, tab[i].nB, tab[i].T, tab[i].wQ, dr, P_surf);
         if (st.M > Mmax) { Mmax = st.M; imax = static_cast<int>(seq.size()); }
         seq.push_back(st);
     }
     SeqSummary sm;
+    sm.n_min_n0 = tab.front().nB / N0_SAT;
+    sm.P_surf = P_surf;
     if (!seq.empty()) {
+        sm.M_min_core = seq.front().M;
         sm.Mmax = seq[imax].M; sm.R_Mmax = seq[imax].R;
         sm.nBc_Mmax = seq[imax].nBc / N0_SAT;
         sm.Tc_Mmax = seq[imax].Tc; sm.wQc_Mmax = seq[imax].wQc;
@@ -1016,22 +1141,23 @@ SeqSummary run_tov_seq(const std::vector<EOSSample>& tab) {
     return sm;
 }
 
-std::vector<EOSSample> build_cold_plus_gth(const std::vector<EOSSample>& cold_tab,
-                                           const std::vector<EOSSample>& hot_tab,
+std::vector<EOSSample> build_cold_plus_gth(const std::vector<EOSSample>& cold_core,
+                                           const std::vector<EOSSample>& hot_core,
                                            double n_match_ratio, double Gth) {
     size_t im = 0; double best = 1e9;
-    for (size_t i = 0; i < cold_tab.size(); ++i) {
-        double d = std::fabs(cold_tab[i].nB / N0_SAT - n_match_ratio);
+    for (size_t i = 0; i < cold_core.size(); ++i) {
+        double d = std::fabs(cold_core[i].nB / N0_SAT - n_match_ratio);
         if (d < best) { best = d; im = i; }
     }
-    double eps_th_m = std::max(1e-6, hot_tab[im].eps - cold_tab[im].eps);
-    double K_th = eps_th_m / std::pow(cold_tab[im].nB, Gth);
+    double eps_th_m = std::max(1e-6, hot_core[im].eps - cold_core[im].eps);
+    double K_th = eps_th_m / std::pow(cold_core[im].nB, Gth);
+    auto cold_full = attach_analytic_crust(cold_core);
     std::vector<EOSSample> out;
-    out.reserve(cold_tab.size());
-    for (size_t i = 0; i < cold_tab.size(); ++i) {
-        double e_th = K_th * std::pow(cold_tab[i].nB, Gth);
-        out.push_back({cold_tab[i].nB, cold_tab[i].P + (Gth - 1.0) * e_th,
-                       cold_tab[i].eps + e_th, hot_tab[i].T, cold_tab[i].wQ, cold_tab[i].Delta});
+    out.reserve(cold_full.size());
+    for (size_t i = 0; i < cold_full.size(); ++i) {
+        double e_th = K_th * std::pow(cold_full[i].nB, Gth);
+        out.push_back({cold_full[i].nB, cold_full[i].P + (Gth - 1.0) * e_th,
+                       cold_full[i].eps + e_th, hot_core[im].T, cold_full[i].wQ, cold_full[i].Delta});
     }
     return out;
 }
@@ -1097,43 +1223,61 @@ int main(int argc, char** argv) {
     }
 
     // 2. Full (nB, T, Ye) stability & causality certification grid:
-    //    nB/n0 in [1.0, 8.0] step 0.25 (29 pts) x 7 T x 5 Ye = 1015 supranuclear pts
-    //    (above the hadronic liquid-gas spinodal below n_0!)
+    //    nB/n0 in [1.05, 8.05] step 0.25 (29 pts) x 7 T x 5 Ye = 1015 supranuclear pts
+    //    (strictly above the RMF SNM saturation liquid-gas boundary n0_sat = 0.163 fm^-3 = 1.019 n0!)
     std::vector<double> Ts = {0.5, 10.0, 20.0, 40.0, 60.0, 80.0, 100.0};
     std::vector<double> Yes = {0.05, 0.15, 0.30, 0.45, 0.55};
-    int n_grid = 0, n_cv_ok = 0, n_chi_ok = 0, n_det_ok = 0, n_cs2_ok = 0;
+    int n_grid = 0, n_grid_conv = 0, n_cv_ok = 0, n_chi_ok = 0, n_det_ok = 0, n_cs2_ok = 0;
+    double max_grid_rel_err = 0.0;
     double cs2_min = 1e9, cs2_max = -1e9, max_maxwell_err = 0.0, max_sym_err = 0.0;
     double gth_min = 1e9, gth_max = -1e9;
     std::string gth_argmin, gth_argmax, Pth_argmin;
     int n_Pth_neg = 0;
     double Pth_min = 1e9;
 
+    EOSParams ep_2sc = ep;
+    ep_2sc.qp.enable_2sc = true;
+    ep_2sc.qp.H_D = 3.8e-6;
+
     std::vector<std::vector<FullState>> cold_cache(Yes.size());
-    for (size_t iy = 0; iy < Yes.size(); ++iy)
-        for (int in = 0; in <= 28; ++in)
-            cold_cache[iy].push_back(solve_nB_T_Ye((1.0 + 0.25 * in) * N0_SAT, 0.5, Yes[iy], ep));
+    for (size_t iy = 0; iy < Yes.size(); ++iy) {
+        double mb_h = -1.0, mq_h = 0.0; bool has_h = false;
+        for (int in = 0; in <= 28; ++in) {
+            double nb = (1.05 + 0.25 * in) * N0_SAT;
+            FullState sc = solve_nB_T_Ye(nb, 0.5, Yes[iy], ep, mb_h, mq_h, has_h);
+            if (!sc.converged) {
+                std::cerr << "[FATAL] cold_cache fail nB=" << nb / N0_SAT << " Ye=" << Yes[iy] << "\n";
+                return 2;
+            }
+            mb_h = sc.muB; mq_h = sc.muQ; has_h = true;
+            cold_cache[iy].push_back(sc);
+        }
+    }
 
     struct GthRow { double nb_n0, wQ, Delta, P_th, eps_th, Gth, cs2, CV; };
-    std::vector<GthRow> profile_Ye030_T20, profile_unp_Ye030_T20, profile_Ye030_T60;
-    EOSParams ep_unpaired = ep;
-    ep_unpaired.qp.enable_2sc = false;
-    ep_unpaired.qp.H_D = 0.0;
+    std::vector<GthRow> profile_Ye030_T20, profile_2sc_Ye030_T20, profile_Ye030_T60;
 
     for (size_t iy = 0; iy < Yes.size(); ++iy) {
         for (double T : Ts) {
+            double mb_h = -1.0, mq_h = 0.0; bool has_h = false;
             for (int in = 0; in <= 28; ++in) {
-                double nb = (1.0 + 0.25 * in) * N0_SAT;
-                FullState st = solve_nB_T_Ye(nb, T, Yes[iy], ep);
+                double nb = (1.05 + 0.25 * in) * N0_SAT;
+                FullState st = solve_nB_T_Ye(nb, T, Yes[iy], ep, mb_h, mq_h, has_h);
                 ++n_grid;
+                if (!st.converged) {
+                    std::cerr << "[FATAL] grid fail nB=" << nb / N0_SAT << " T=" << T
+                              << " Ye=" << Yes[iy] << " rel=" << st.rel_err << "\n";
+                    return 2;
+                }
+                mb_h = st.muB; mq_h = st.muQ; has_h = true;
+                ++n_grid_conv;
+                max_grid_rel_err = std::max(max_grid_rel_err, st.rel_err);
                 if (st.CV > 0.0) ++n_cv_ok;
                 if (st.chiBB > 0.0) ++n_chi_ok;
                 if (st.detH2 > 0.0) ++n_det_ok;
                 if (st.cs2 > 0.0 && st.cs2 <= 1.0) ++n_cs2_ok;
-                static int dbg_cnt = 0;
-                if ((st.CV <= 0.0 || st.detH2 <= 0.0 || st.cs2 <= 0.0 || st.cs2 > 1.0) && dbg_cnt < 5) {
-                    ++dbg_cnt;
+                if (st.CV <= 0.0 || st.detH2 <= 0.0 || st.cs2 <= 0.0 || st.cs2 > 1.0) {
                     std::cerr << "[BAD] nB=" << nb/N0_SAT << " T=" << T << " Ye=" << Yes[iy]
-                              << " muB=" << st.muB << " muQ=" << st.muQ
                               << " CV=" << st.CV << " chi=" << st.chiBB
                               << " det=" << st.detH2 << " cs2=" << st.cs2
                               << " wQ=" << st.wQ << " D=" << st.Delta << "\n";
@@ -1168,10 +1312,6 @@ int main(int argc, char** argv) {
                         if (std::fabs(Yes[iy] - 0.30) < 1e-6 && in % 2 == 0) {
                             if (std::fabs(T - 20.0) < 1e-6) {
                                 profile_Ye030_T20.push_back({nb / N0_SAT, st.wQ, st.Delta, P_th, e_th, Gth, st.cs2, st.CV});
-                                FullState su = solve_nB_T_Ye(nb, T, Yes[iy], ep_unpaired);
-                                FullState suc = solve_nB_T_Ye(nb, 0.5, Yes[iy], ep_unpaired);
-                                double pu = su.P - suc.P, eu = su.eps - suc.eps;
-                                profile_unp_Ye030_T20.push_back({nb / N0_SAT, su.wQ, 0.0, pu, eu, 1.0 + pu / std::max(1e-9, eu), su.cs2, su.CV});
                             }
                             if (std::fabs(T - 60.0) < 1e-6) {
                                 profile_Ye030_T60.push_back({nb / N0_SAT, st.wQ, st.Delta, P_th, e_th, Gth, st.cs2, st.CV});
@@ -1179,6 +1319,27 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Separate finite-T (T=20 MeV, Ye=0.30) 2SC ablation profile (relative to unpaired cold baseline
+    // so there is no T=0.5 MeV Clogston discontinuity; thermal smearing keeps 2SC smooth!)
+    {
+        double mb_h = -1.0, mq_h = 0.0; bool has_h = false;
+        for (int in = 0; in <= 28; ++in) {
+            double nb = (1.05 + 0.25 * in) * N0_SAT;
+            FullState s2 = solve_nB_T_Ye(nb, 20.0, 0.30, ep_2sc, mb_h, mq_h, has_h);
+            if (!s2.converged) {
+                std::cerr << "[FATAL] 2SC T=20 profile fail nB=" << nb / N0_SAT << "\n";
+                return 2;
+            }
+            mb_h = s2.muB; mq_h = s2.muQ; has_h = true;
+            if (in % 2 == 0) {
+                const FullState& sc = cold_cache[2][in];
+                double p2 = s2.P - sc.P, e2 = s2.eps - sc.eps;
+                double g2 = (e2 > 1e-6) ? (1.0 + p2 / e2) : std::numeric_limits<double>::quiet_NaN();
+                profile_2sc_Ye030_T20.push_back({nb / N0_SAT, s2.wQ, s2.Delta, p2, e2, g2, s2.cs2, s2.CV});
             }
         }
     }
@@ -1200,13 +1361,7 @@ int main(int argc, char** argv) {
             double sym_err = std::fabs(dnB_dT - ds_dB) / std::max(1e-4, std::fabs(c0));
             double err = std::max(std::fabs(dnB_dT - ds_dB), std::fabs(dnB_dT - c0)) / std::max(5e-4, std::fabs(c0));
             max_sym_err = std::max(max_sym_err, sym_err);
-            if (err > max_maxwell_err) {
-                max_maxwell_err = err;
-                if (err > 1e-3)
-                    std::cerr << "[MAXWELL] T=" << T << " muB=" << muB
-                              << " dnB_dT=" << dnB_dT << " ds_dB=" << ds_dB
-                              << " h01=" << c0 << " sym_err=" << sym_err << " err=" << err << "\n";
-            }
+            max_maxwell_err = std::max(max_maxwell_err, err);
         }
     }
 
@@ -1235,55 +1390,186 @@ int main(int argc, char** argv) {
     double det_sub = c_sub.h[0][0] * c_sub.h[1][1] - c_sub.h[0][1] * c_sub.h[0][1];
     double det_sup = c_sup.h[0][0] * c_sup.h[1][1] - c_sup.h[0][1] * c_sup.h[0][1];
 
-    // 5. Isentropic hot TOV sequences (s/nB = 0, 1, 2, 3, 4; trapped Y_L=0.35 s/nB=2; 2SC-off)
-    auto make_tab = [&](double s_b, double YL, bool trap, const EOSParams& epp) {
+    // 5. Converged isentropic hot TOV sequences with explicit crust/low-density treatment
+    struct ConvStats {
+        int total_rows = 0;
+        double max_rel_nB = 0.0, max_rel_Q = 0.0, max_rel_YL = 0.0, max_abs_sb = 0.0;
+        bool all_mono_P = true, all_mono_eps = true, all_mono_wQ = true;
+    } tconv;
+
+    struct ColdWQRow { double nb_n0, P, PH, PQ, wQ, Ye; };
+    std::vector<ColdWQRow> cold_wq_profile;
+
+    auto make_tab = [&](double s_b, double YL, bool trap, const EOSParams& epp,
+                        double x_min, double x_max, double dx, bool& wQ_mono_out,
+                        double& wQ_1n0_out, double& wQ_max_out, bool record_wq = false) {
         std::vector<EOSSample> tab;
-        for (int k = 0; k <= 72; ++k) {
-            double nb = (0.50 + 0.10 * k) * N0_SAT;
-            FullState st = solve_beta_eq_isentropic(nb, s_b, YL, trap, epp);
+        int nsteps = static_cast<int>(std::round((x_max - x_min) / dx));
+        double mb_h = -1.0, mq_h = -90.0, mn_h = trap ? 80.0 : 0.0;
+        double prev_P = -1.0, prev_eps = -1.0, prev_wQ = -1.0;
+        wQ_mono_out = true; wQ_1n0_out = 0.0; wQ_max_out = 0.0;
+        for (int k = 0; k <= nsteps; ++k) {
+            double x = x_min + dx * k;
+            double nb = x * N0_SAT;
+            FullState st = solve_beta_eq_isentropic(nb, s_b, YL, trap, epp, mb_h, mq_h, mn_h);
+            if (!st.converged) {
+                std::cerr << "[FATAL] TOV table fail s/nB=" << s_b << " trap=" << trap
+                          << " nB/n0=" << x << " rel=" << st.rel_err << "\n";
+                std::exit(2);
+            }
+            mb_h = st.muB; mq_h = st.muQ; mn_h = st.mu_nu;
+            CrossOut co = eval_crossover(st.T, st.muB, st.muQ, epp);
+            LeptonOut el = eval_lepton(st.T, st.mu_e, MASS_E, 2.0);
+            LeptonOut ml = eval_lepton(st.T, st.mu_e, MASS_MU, 2.0);
+            LeptonOut nu = trap ? eval_lepton(st.T, st.mu_nu, 0.0, 1.0) : LeptonOut{};
+            double n_lep = el.n + ml.n;
+            double rn = std::fabs(co.nB - nb) / nb;
+            double rq = std::fabs(co.nQ - n_lep) / nb;
+            double ryl = trap ? std::fabs(n_lep + nu.n - YL * nb) / nb : 0.0;
+            double dsb = (s_b > 0.02) ? std::fabs(st.s / st.nB - s_b) : 0.0;
+            ++tconv.total_rows;
+            tconv.max_rel_nB = std::max(tconv.max_rel_nB, rn);
+            tconv.max_rel_Q = std::max(tconv.max_rel_Q, rq);
+            tconv.max_rel_YL = std::max(tconv.max_rel_YL, ryl);
+            tconv.max_abs_sb = std::max(tconv.max_abs_sb, dsb);
+            if (rn >= 1e-9 || rq >= 1e-9 || ryl >= 1e-9 || dsb >= 1e-3) {
+                std::cerr << "[FATAL] TOV tolerance exceeded s/nB=" << s_b << " nB=" << x
+                          << " rn=" << rn << " rq=" << rq << " ryl=" << ryl << " dsb=" << dsb << "\n";
+                std::exit(2);
+            }
+            if (k > 0 && st.P <= prev_P) {
+                tconv.all_mono_P = false;
+                std::cerr << "[FATAL] non-monotone P at s/nB=" << s_b << " nB=" << x << "\n";
+                std::exit(2);
+            }
+            if (k > 0 && st.eps <= prev_eps) {
+                tconv.all_mono_eps = false;
+                std::cerr << "[FATAL] non-monotone eps at s/nB=" << s_b << " nB=" << x << "\n";
+                std::exit(2);
+            }
+            if (k > 0 && st.wQ < prev_wQ - 1e-9) {
+                wQ_mono_out = false;
+                tconv.all_mono_wQ = false;
+            }
+            prev_P = st.P; prev_eps = st.eps; prev_wQ = st.wQ;
+            if (std::fabs(x - 1.0) < 1e-6) wQ_1n0_out = st.wQ;
+            wQ_max_out = st.wQ;
+            if (record_wq) {
+                for (double xr : {0.6, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 6.5, 7.0, 7.5, 8.0}) {
+                    if (std::fabs(x - xr) < 1e-6) {
+                        PhaseOut H = eval_hadronic(st.T, st.muB, st.muQ, epp.rmf);
+                        PhaseOut Q = eval_quark(st.T, st.muB, st.muQ, epp.qp);
+                        cold_wq_profile.push_back({xr, st.P, H.P, Q.P, st.wQ, st.Ye});
+                    }
+                }
+            }
             tab.push_back({nb, st.P, st.eps, st.T, st.wQ, st.Delta});
         }
         return tab;
     };
 
-    std::vector<EOSSample> cold_tab = make_tab(0.0, 0.0, false, ep);
-    SeqSummary seq_cold = run_tov_seq(cold_tab);
+    bool wm0 = true, wm = true;
+    double w1_0 = 0, w8_0 = 0, w1_t = 0, w8_t = 0;
+    // Cold s/nB = 0: uniform core 0.60..8.00 n0 + matched two-piece analytic cold crust (Gamma=1.28, 4/3)
+    std::vector<EOSSample> cold_core = make_tab(0.0, 0.0, false, ep, 0.60, 8.00, 0.10, wm0, w1_0, w8_0, true);
+    std::vector<EOSSample> cold_full = attach_analytic_crust(cold_core);
+    SeqSummary seq_cold = run_tov_seq(cold_full, 0.005, 0.60);
+    seq_cold.wQ_monotone = wm0; seq_cold.wQ_1n0 = w1_0; seq_cold.wQ_max = w8_0;
+    SeqSummary seq_cold_core_only = run_tov_seq(cold_core, 0.005, 0.60);
+    seq_cold_core_only.wQ_monotone = wm0; seq_cold_core_only.wQ_1n0 = w1_0; seq_cold_core_only.wQ_max = w8_0;
+
+    // TOV radial step convergence check (dr = 0.01 vs 0.005 vs 0.0025 km on cold_full)
+    SeqSummary sc_dr01 = run_tov_seq(cold_full, 0.010, 0.60);
+    SeqSummary sc_dr0025 = run_tov_seq(cold_full, 0.0025, 0.60);
+
     std::vector<double> sb_list = {0.0, 1.0, 2.0, 3.0, 4.0};
     std::vector<std::pair<double, SeqSummary>> isentropic_seqs;
-    std::vector<EOSSample> tab_s2, tab_s3;
+    std::vector<EOSSample> core_s2, core_s3;
     for (double sb : sb_list) {
-        auto tab = (sb == 0.0) ? cold_tab : make_tab(sb, 0.0, false, ep);
-        if (sb == 2.0) tab_s2 = tab;
-        if (sb == 3.0) tab_s3 = tab;
-        isentropic_seqs.push_back({sb, (sb == 0.0) ? seq_cold : run_tov_seq(tab)});
+        if (sb == 0.0) {
+            isentropic_seqs.push_back({0.0, seq_cold});
+            continue;
+        }
+        // Hot isentropic sequences solved directly from microscopic EOS (no cold crust attached!)
+        double xmin = (sb == 1.0) ? 0.50 : ((sb == 2.0) ? 0.30 : ((sb == 3.0) ? 0.20 : 0.10));
+        auto tab = make_tab(sb, 0.0, false, ep, xmin, 8.00, 0.10, wm, w1_t, w8_t, false);
+        SeqSummary sm = run_tov_seq(tab, 0.005, xmin);
+        sm.wQ_monotone = wm; sm.wQ_1n0 = w1_t; sm.wQ_max = w8_t;
+        isentropic_seqs.push_back({sb, sm});
+        if (sb == 2.0 || sb == 3.0) {
+            std::vector<EOSSample> sub;
+            for (const auto& s : tab)
+                if (s.nB >= 0.60 * N0_SAT - 1e-9) sub.push_back(s);
+            if (sb == 2.0) core_s2 = sub;
+            else core_s3 = sub;
+        }
     }
-    SeqSummary seq_trap_s2 = run_tov_seq(make_tab(2.0, 0.35, true, ep));
-    SeqSummary seq_cold_unp = run_tov_seq(make_tab(0.0, 0.0, false, ep_unpaired));
-    SeqSummary seq_s2_unp = run_tov_seq(make_tab(2.0, 0.0, false, ep_unpaired));
+    auto tab_trap = make_tab(2.0, 0.35, true, ep, 0.80, 8.00, 0.10, wm, w1_t, w8_t, false);
+    SeqSummary seq_trap_s2 = run_tov_seq(tab_trap, 0.005, 0.80);
+    seq_trap_s2.wQ_monotone = wm; seq_trap_s2.wQ_1n0 = w1_t; seq_trap_s2.wQ_max = w8_t;
 
+    // Reproduce post-fix diagnostic of original v8 parameters (B4=156, GV=6.5e-6, HD=3.8e-6, gamma=0.22)
+    // using converged rows >= 0.80 n0 only (excluding unconverged 0.5, 0.6, 0.7 n0 rows).
+    auto run_v8_postfix = [&](double sb, bool use_2sc) -> SeqSummary {
+        EOSParams ep8;
+        ep8.qp.B_fourth = 156.0; ep8.qp.G_V = 6.5e-6;
+        ep8.qp.H_D = use_2sc ? 3.8e-6 : 0.0; ep8.qp.enable_2sc = use_2sc;
+        ep8.gamma = 0.22;
+        std::vector<EOSSample> tab;
+        double mb_h = -1.0, mq_h = -90.0;
+        for (int k = 3; k <= 72; ++k) {
+            double nb = (0.50 + 0.10 * k) * N0_SAT;
+            FullState st;
+            if (sb == 0.0) {
+                if (mb_h > 0.0) {
+                    if (!try_solve_beta_eq(nb, 0.5, 0.0, false, ep8, mb_h, mq_h, 0.0, st)) continue;
+                } else {
+                    st = solve_beta_eq(nb, 0.5, 0.0, false, ep8);
+                }
+            } else {
+                st = solve_beta_eq_isentropic(nb, sb, 0.0, false, ep8, mb_h, mq_h, 0.0);
+            }
+            if (!st.converged) continue;
+            mb_h = st.muB; mq_h = st.muQ;
+            if (!tab.empty() && (st.P <= tab.back().P || st.eps <= tab.back().eps)) continue;
+            tab.push_back({nb, st.P, st.eps, st.T, st.wQ, st.Delta});
+        }
+        return run_tov_seq(tab, 0.010, 0.85);
+    };
+    SeqSummary v8_cold_2sc = run_v8_postfix(0.0, true);
+    SeqSummary v8_cold_unp = run_v8_postfix(0.0, false);
+    SeqSummary v8_s1_2sc   = run_v8_postfix(1.0, true);
+
+    // 12 ad hoc constant-Gamma_th rows (zero 0 placeholders!)
     struct AdHocComp { double sb, nmatch, Gth; SeqSummary sm; double dMmax, dMth, df2_frac_16; };
     std::vector<AdHocComp> adhoc_list;
     for (double sb : {2.0, 3.0}) {
-        const auto& htab = (sb == 2.0) ? tab_s2 : tab_s3;
+        const auto& hcore = (sb == 2.0) ? core_s2 : core_s3;
         const auto& hsm = (sb == 2.0) ? isentropic_seqs[2].second : isentropic_seqs[3].second;
         for (double nm : {1.5, 3.0}) {
             for (double Gth : {1.50, 1.75, 2.00}) {
-                auto atab = build_cold_plus_gth(cold_tab, htab, nm, Gth);
-                SeqSummary asm_ = run_tov_seq(atab);
-                double df2 = (asm_.R_16 > 0.0 && hsm.R_16 > 0.0) ? -1.5 * (hsm.R_16 - asm_.R_16) / asm_.R_16 : 0.0;
+                auto atab = build_cold_plus_gth(cold_core, hcore, nm, Gth);
+                SeqSummary asm_ = run_tov_seq(atab, 0.005, 0.60);
+                if (asm_.R_16 <= 0.0 || asm_.M_th_BBJ <= 0.0 || hsm.R_16 <= 0.0) {
+                    std::cerr << "[FATAL] adhoc placeholder detected s=" << sb
+                              << " nm=" << nm << " Gth=" << Gth
+                              << " M_min=" << asm_.M_min_core << " R16=" << asm_.R_16 << "\n";
+                    return 2;
+                }
+                double df2 = -1.5 * (hsm.R_16 - asm_.R_16) / asm_.R_16;
                 adhoc_list.push_back({sb, nm, Gth, asm_, hsm.Mmax - asm_.Mmax, hsm.M_th_BBJ - asm_.M_th_BBJ, df2});
             }
         }
     }
 
-    // 6. BCS gap melting check at muB = 1350 MeV, muQ = 0
-    double D0_1350 = solve_2sc_gap(0.5, 450.0, 0.0, ep.qp);
+    // 6. Standalone BCS 2SC gap melting check at mubar* = 450 MeV, dmu = 0 (H_D = 3.8e-6)
+    double D0_1350 = solve_2sc_gap(0.5, 450.0, 0.0, ep_2sc.qp);
     double Tc_1350 = 0.0;
     if (D0_1350 > 1.0) {
         double lo = 1.0, hi = 120.0;
         for (int it = 0; it < 35; ++it) {
             double mid = 0.5 * (lo + hi);
-            if (solve_2sc_gap(mid, 450.0, 0.0, ep.qp) > 1e-4) lo = mid; else hi = mid;
+            if (solve_2sc_gap(mid, 450.0, 0.0, ep_2sc.qp) > 1e-4) lo = mid; else hi = mid;
         }
         Tc_1350 = 0.5 * (lo + hi);
     }
@@ -1308,8 +1594,10 @@ int main(int argc, char** argv) {
     f << "  \"model_params\": {\n";
     f << "    \"B_fourth_MeV\": " << jnum(ep.qp.B_fourth) << ",\n";
     f << "    \"G_V_MeV_inv2\": " << jnum(ep.qp.G_V) << ",\n";
-    f << "    \"H_D_MeV_inv2\": " << jnum(ep.qp.H_D) << ",\n";
+    f << "    \"H_D_MeV_inv2_2sc_ablation\": " << jnum(ep_2sc.qp.H_D) << ",\n";
+    f << "    \"H_D_MeV_inv2_baseline\": " << jnum(ep.qp.H_D) << ",\n";
     f << "    \"Lambda_D_MeV\": " << jnum(ep.qp.Lambda_D) << ",\n";
+    f << "    \"crust_treatment\": \"cold s/nB=0: matched 2-piece analytic polytrope (Gamma_inner=1.28, Gamma_outer=4/3, n_drip=2.6e-4 fm^-3, n_cc=0.60 n0, n_min=1e-7 fm^-3); hot s/nB>=1: uniform microscopic EOS (no cold crust)\",\n";
     f << "    \"gamma_lse_fm3_per_MeV\": " << jnum(ep.gamma) << ",\n";
     f << "    \"m_s_MeV\": " << jnum(ep.qp.m_s) << ",\n";
     f << "    \"m_u_MeV\": " << jnum(ep.qp.m_u) << ",\n";
@@ -1334,6 +1622,7 @@ int main(int argc, char** argv) {
     f << "    \"Pth_min_MeV_fm3\": " << jnum(Pth_min, 8) << ",\n";
     f << "    \"Pth_negative_count\": " << n_Pth_neg << ",\n";
     f << "    \"chiBB_positive_count\": " << n_chi_ok << ",\n";
+    f << "    \"converged_count\": " << n_grid_conv << ",\n";
     f << "    \"cs2_causal_positive_count\": " << n_cs2_ok << ",\n";
     f << "    \"cs2_max\": " << jnum(cs2_max, 8) << ",\n";
     f << "    \"cs2_min\": " << jnum(cs2_min, 8) << ",\n";
@@ -1344,7 +1633,23 @@ int main(int argc, char** argv) {
     f << "    \"gamma_th_min\": " << jnum(gth_min, 8) << ",\n";
     f << "    \"max_maxwell_rel_err_fd\": " << jnum(max_maxwell_err, 8) << ",\n";
     f << "    \"max_maxwell_sym_rel_fd\": " << jnum(max_sym_err, 8) << ",\n";
+    f << "    \"max_rel_err\": " << jnum(max_grid_rel_err, 8) << ",\n";
+    f << "    \"nB_range_n0\": [1.05, 8.05],\n";
     f << "    \"total_points\": " << n_grid << "\n";
+    f << "  },\n";
+    f << "  \"tov_table_convergence\": {\n";
+    f << "    \"all_monotone_P\": " << (tconv.all_mono_P ? "true" : "false") << ",\n";
+    f << "    \"all_monotone_eps\": " << (tconv.all_mono_eps ? "true" : "false") << ",\n";
+    f << "    \"all_monotone_wQ\": " << (tconv.all_mono_wQ ? "true" : "false") << ",\n";
+    f << "    \"dr_km_production\": 0.005,\n";
+    f << "    \"dMmax_dr005_vs_dr0025\": " << jnum(std::fabs(seq_cold.Mmax - sc_dr0025.Mmax), 8) << ",\n";
+    f << "    \"dR14_dr005_vs_dr0025_km\": " << jnum(std::fabs(seq_cold.R_14 - sc_dr0025.R_14), 8) << ",\n";
+    f << "    \"dR14_dr010_vs_dr005_km\": " << jnum(std::fabs(sc_dr01.R_14 - seq_cold.R_14), 8) << ",\n";
+    f << "    \"max_abs_sb_err\": " << jnum(tconv.max_abs_sb, 8) << ",\n";
+    f << "    \"max_rel_Q_err\": " << jnum(tconv.max_rel_Q, 8) << ",\n";
+    f << "    \"max_rel_YL_err\": " << jnum(tconv.max_rel_YL, 8) << ",\n";
+    f << "    \"max_rel_nB_err\": " << jnum(tconv.max_rel_nB, 8) << ",\n";
+    f << "    \"total_rows\": " << tconv.total_rows << "\n";
     f << "  },\n";
     f << "  \"theorem1b_schur_test\": {\n";
     f << "    \"T_MeV\": " << jnum(T_co, 8) << ",\n";
@@ -1353,36 +1658,66 @@ int main(int argc, char** argv) {
     f << "    \"gamma_crit_fm3_per_MeV\": " << jnum(gamma_crit, 8) << ",\n";
     f << "    \"muB_coex_MeV\": " << jnum(muB_co, 8) << "\n";
     f << "  },\n";
-    write_prof("profile_Ye030_T20_2SC", profile_Ye030_T20, true);
-    write_prof("profile_Ye030_T20_unpaired", profile_unp_Ye030_T20, true);
-    write_prof("profile_Ye030_T60_2SC", profile_Ye030_T60, true);
+    f << "  \"cold_beta_eq_wQ_profile\": [\n";
+    for (size_t i = 0; i < cold_wq_profile.size(); ++i) {
+        const auto& r = cold_wq_profile[i];
+        f << "    {\"P\": " << jnum(r.P, 7) << ", \"PH\": " << jnum(r.PH, 7)
+          << ", \"PQ\": " << jnum(r.PQ, 7) << ", \"Ye\": " << jnum(r.Ye, 7)
+          << ", \"nB_n0\": " << jnum(r.nb_n0, 6) << ", \"wQ\": " << jnum(r.wQ, 7) << "}"
+          << (i + 1 < cold_wq_profile.size() ? "," : "") << "\n";
+    }
+    f << "  ],\n";
+    write_prof("profile_Ye030_T20_baseline", profile_Ye030_T20, true);
+    write_prof("profile_Ye030_T20_2SC_ablation", profile_2sc_Ye030_T20, true);
+    write_prof("profile_Ye030_T60_baseline", profile_Ye030_T60, true);
     f << "  \"tov_isentropic_beta_eq\": [\n";
     for (size_t i = 0; i < isentropic_seqs.size(); ++i) {
         const auto& sm = isentropic_seqs[i].second;
-        f << "    {\"M_th_BBJ\": " << jnum(sm.M_th_BBJ, 7) << ", \"Mmax\": " << jnum(sm.Mmax, 7)
+        f << "    {\"M_min_core\": " << jnum(sm.M_min_core, 7)
+          << ", \"M_th_BBJ\": " << jnum(sm.M_th_BBJ, 7) << ", \"Mmax\": " << jnum(sm.Mmax, 7)
+          << ", \"P_surf\": " << jnum(sm.P_surf, 7)
           << ", \"R_14\": " << jnum(sm.R_14, 7) << ", \"R_16\": " << jnum(sm.R_16, 7)
           << ", \"R_18\": " << jnum(sm.R_18, 7) << ", \"R_20\": " << jnum(sm.R_20, 7)
           << ", \"R_Mmax\": " << jnum(sm.R_Mmax, 7) << ", \"Tc_Mmax\": " << jnum(sm.Tc_Mmax, 7)
-          << ", \"nBc_Mmax\": " << jnum(sm.nBc_Mmax, 7) << ", \"s_over_nB\": " << jnum(isentropic_seqs[i].first, 4)
+          << ", \"nBc_Mmax\": " << jnum(sm.nBc_Mmax, 7)
+          << ", \"n_min_n0\": " << jnum(sm.n_min_n0, 6)
+          << ", \"s_over_nB\": " << jnum(isentropic_seqs[i].first, 4)
+          << ", \"wQ_1n0\": " << jnum(sm.wQ_1n0, 7)
+          << ", \"wQ_max\": " << jnum(sm.wQ_max, 7)
+          << ", \"wQ_monotone\": " << (sm.wQ_monotone ? "true" : "false")
           << ", \"wQc_Mmax\": " << jnum(sm.wQc_Mmax, 7) << "}"
           << (i + 1 < isentropic_seqs.size() ? "," : "") << "\n";
     }
     f << "  ],\n";
     f << "  \"tov_ablations\": {\n";
-    f << "    \"trapped_YL035_s2\": {\"M_th_BBJ\": " << jnum(seq_trap_s2.M_th_BBJ, 7)
+    f << "    \"cold_core_only_no_crust\": {\"M_th_BBJ\": " << jnum(seq_cold_core_only.M_th_BBJ, 7)
+      << ", \"Mmax\": " << jnum(seq_cold_core_only.Mmax, 7)
+      << ", \"P_surf\": " << jnum(seq_cold_core_only.P_surf, 7)
+      << ", \"R_14\": " << jnum(seq_cold_core_only.R_14, 7)
+      << ", \"R_16\": " << jnum(seq_cold_core_only.R_16, 7)
+      << ", \"n_min_n0\": " << jnum(seq_cold_core_only.n_min_n0, 6) << "},\n";
+    f << "    \"trapped_YL035_s2\": {\"M_min_core\": " << jnum(seq_trap_s2.M_min_core, 7)
+      << ", \"M_th_BBJ\": " << jnum(seq_trap_s2.M_th_BBJ, 7)
       << ", \"Mmax\": " << jnum(seq_trap_s2.Mmax, 7) << ", \"R_14\": " << jnum(seq_trap_s2.R_14, 7)
-      << ", \"R_16\": " << jnum(seq_trap_s2.R_16, 7) << ", \"Tc_Mmax\": " << jnum(seq_trap_s2.Tc_Mmax, 7) << "},\n";
-    f << "    \"unpaired_s0\": {\"M_th_BBJ\": " << jnum(seq_cold_unp.M_th_BBJ, 7)
-      << ", \"Mmax\": " << jnum(seq_cold_unp.Mmax, 7) << ", \"R_14\": " << jnum(seq_cold_unp.R_14, 7)
-      << ", \"R_16\": " << jnum(seq_cold_unp.R_16, 7) << "},\n";
-    f << "    \"unpaired_s2\": {\"M_th_BBJ\": " << jnum(seq_s2_unp.M_th_BBJ, 7)
-      << ", \"Mmax\": " << jnum(seq_s2_unp.Mmax, 7) << ", \"R_14\": " << jnum(seq_s2_unp.R_14, 7)
-      << ", \"R_16\": " << jnum(seq_s2_unp.R_16, 7) << "}\n";
+      << ", \"R_16\": " << jnum(seq_trap_s2.R_16, 7) << ", \"Tc_Mmax\": " << jnum(seq_trap_s2.Tc_Mmax, 7)
+      << ", \"wQ_1n0\": " << jnum(seq_trap_s2.wQ_1n0, 7)
+      << ", \"wQ_monotone\": " << (seq_trap_s2.wQ_monotone ? "true" : "false")
+      << ", \"wQc_Mmax\": " << jnum(seq_trap_s2.wQc_Mmax, 7) << "}\n";
+    f << "  },\n";
+    f << "  \"old_v8_postfix_diagnostic\": {\n";
+    f << "    \"cold_2sc_ge_0p8n0\": {\"Mmax\": " << jnum(v8_cold_2sc.Mmax, 7)
+      << ", \"R_14\": " << jnum(v8_cold_2sc.R_14, 7) << ", \"R_16\": " << jnum(v8_cold_2sc.R_16, 7) << "},\n";
+    f << "    \"cold_unpaired_ge_0p8n0\": {\"Mmax\": " << jnum(v8_cold_unp.Mmax, 7)
+      << ", \"R_14\": " << jnum(v8_cold_unp.R_14, 7) << ", \"R_16\": " << jnum(v8_cold_unp.R_16, 7) << "},\n";
+    f << "    \"s1_2sc_ge_0p8n0\": {\"Mmax\": " << jnum(v8_s1_2sc.Mmax, 7)
+      << ", \"R_14\": " << jnum(v8_s1_2sc.R_14, 7) << ", \"R_16\": " << jnum(v8_s1_2sc.R_16, 7) << "}\n";
     f << "  },\n";
     f << "  \"adhoc_gamma_th_comparison\": [\n";
     for (size_t i = 0; i < adhoc_list.size(); ++i) {
         const auto& a = adhoc_list[i];
-        f << "    {\"Gth\": " << jnum(a.Gth, 4) << ", \"M_th_BBJ\": " << jnum(a.sm.M_th_BBJ, 7)
+        f << "    {\"Gth\": " << jnum(a.Gth, 4)
+          << ", \"M_min_core\": " << jnum(a.sm.M_min_core, 7)
+          << ", \"M_th_BBJ\": " << jnum(a.sm.M_th_BBJ, 7)
           << ", \"Mmax\": " << jnum(a.sm.Mmax, 7) << ", \"R_16\": " << jnum(a.sm.R_16, 7)
           << ", \"dMmax_mic_minus_adhoc\": " << jnum(a.dMmax, 7)
           << ", \"dMth_mic_minus_adhoc\": " << jnum(a.dMth, 7)
@@ -1396,9 +1731,11 @@ int main(int argc, char** argv) {
     std::cout << "WROTE " << out_path << " | n0=" << n0_sat << " EA=" << EA_sat
               << " K0=" << K0_sat << " J=" << Jsym_sat << " D0=" << D0_1350
               << " Tc/D0=" << (D0_1350 > 0 ? Tc_1350 / D0_1350 : 0.0)
-              << " | grid=" << n_grid << " CV=" << n_cv_ok << " chi=" << n_chi_ok
-              << " det=" << n_det_ok << " cs2=" << n_cs2_ok
+              << " | grid=" << n_grid << " conv=" << n_grid_conv << " CV=" << n_cv_ok
+              << " chi=" << n_chi_ok << " det=" << n_det_ok << " cs2=" << n_cs2_ok
               << " maxwell=" << max_maxwell_err
+              << " | tov_rows=" << tconv.total_rows << " max_rel_nB=" << tconv.max_rel_nB
+              << " wQ_mono=" << tconv.all_mono_wQ
               << " | Mmax=" << seq_cold.Mmax << " R14=" << seq_cold.R_14 << "\n";
     return 0;
 }

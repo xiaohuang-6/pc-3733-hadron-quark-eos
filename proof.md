@@ -1,7 +1,7 @@
 # Finite-Temperature Unified Hadron-Quark Crossover Equation of State: Exact Stability Theorems, 80-Digit Lattice/QHC Certifications, Convex $(n_B, T, Y_e)$ Solver, and Primary-Source Audits
 
 **Problem:** PC-003733 (*Finite-temperature unified hadron-quark crossover equation of state for binary neutron-star mergers*, `nuclear`, `partially_resolved`)  
-**Classification:** Strictly `partial result` (PC-003733 remains open; no 3+1D GRHD BNS merger simulation, neutrino transport, nonlinear GW waveform extraction, hyperons, CFL meson condensation, or outer nuclear crust is performed).
+**Classification:** Strictly `partial result` (PC-003733 remains open; no 3+1D GRHD BNS merger simulation, neutrino transport, nonlinear GW waveform extraction, hyperons, CFL meson condensation, or microscopic finite-$T$ nuclear-pasta/NSE crust is performed; cold $s/n_B = 0$ uses a matched 2-piece analytic polytropic crust below $n_{\rm cc} = 0.60\,n_0$).
 
 ---
 
@@ -13,7 +13,7 @@ This partial result advances PC-003733 along four complementary, rigorously veri
 
 1. **Exact SymPy thermodynamic, convexity, causality, $\Gamma_{\rm th}$, lattice-QCD, and tidal/GW-scaling proofs (`src/thermo_crossover_proofs.py` $\to$ `data/thermo_proofs_results.json`):** Theorems 1–4 explain structurally why grand-canonical log-sum-exp ($\gamma > 0$) preserves convexity unconditionally, why QHC-like pressure-bump stiffening ($\gamma < 0$) obeys a sharp Schur-complement stability threshold, why canonical Helmholtz log-sum-exp necessarily breaks either $C_V > 0$ or $\chi_{BB} > 0$, why deconfinement and falling BCS gaps drive $\Gamma_{\rm th} < 1$ and $P_{\rm th} < 0$, why ray-wise 4D $T'$-expansions carry a Maxwell curl obstruction, and why low-density LSE pressure leakage imposes a lower bound on $\gamma$ (Corollary 1d).
 2. **80-digit outward-rounded `python-flint` (Arb/ACB) certifications (`src/arb_eos_certify.py` $\to$ `data/arb_eos_certifications.json`):** Audits Wuppertal–Budapest 2014 (`1309.5258`, `anc/WB-EoS.dat`), HotQCD 2014 (`1407.6387`, `tab_fin.tex`), chiral crossover lines (`1812.08235`, `2002.02821`), Parotto et al. BEST 3D Ising constants (`1805.05249`), the `2102.06660` dimensional witness, exact BCS thermal pressure integrals and `2512.16720` $T^*/s(T^*)$ constants, and `2610.18103` KAN $\Gamma_{\rm th}$ fit bounds.
-3. **Zero-dependency ISO C++17 convex grand-canonical $(n_B, T, Y_e)$ crossover EOS & hot-TOV solver (`src/crossover_eos_tov.cpp` $\to$ `data/crossover_eos_results.json`):** Nonlinear $\sigma\omega\rho\text{-}\omega\rho$ RMF + thermal pions joined via grand-canonical softmax ($\gamma = 0.22\,\mathrm{fm}^3\,\mathrm{MeV}^{-1}$) to 3-flavor vector-repulsive bagged quarks with self-consistent BCS 2SC pairing ($H_D = 3.8\times 10^{-6}\,\mathrm{MeV}^{-2}$, $\Delta_0 = 104.24\,\mathrm{MeV}$ at $\bar\mu^* = 450\,\mathrm{MeV}$, $T_c/\Delta_0 = 0.5389$). Achieves $1015/1015$ certified stability & causality ($C_V > 0$, $\chi_{BB} > 0$, $\det H_2 > 0$, $0.0367 \le c_s^2 \le 0.7160$), `max_maxwell_rel_err_fd = 0.00305`, cold $M_{\max} = 2.1432\,M_\odot$ with an active quark core ($w_Q^c = 0.375 \to 0.860$ across $s/n_B = 0\text{--}4$), non-monotonic $M_{\max}(s/n_B)$ peaking at $s/n_B = 2$ ($2.1481\,M_\odot$), negative $P_{\rm th}$ down to $-35.36\,\mathrm{MeV}\,\mathrm{fm}^{-3}$ ($\Gamma_{\rm th} \in [0.910, 2.083]$), and an exact mirror-flip numerical witness of Theorem 1b.
+3. **Zero-dependency ISO C++17 convex grand-canonical $(n_B, T, Y_e)$ crossover EOS & hot-TOV solver (`src/crossover_eos_tov.cpp`, revision-1 `v9` $\to$ `data/crossover_eos_results.json`):** Nonlinear $\sigma\omega\rho\text{-}\omega\rho$ RMF + thermal pions joined via grand-canonical softmax ($\gamma = 0.30\,\mathrm{fm}^3\,\mathrm{MeV}^{-1}$) to 3-flavor vector-repulsive bagged quarks ($B^{1/4} = 170\,\mathrm{MeV}$, $G_V = 4.5\times 10^{-6}\,\mathrm{MeV}^{-2}$, unpaired baseline; BCS 2SC $H_D = 3.8\times 10^{-6}\,\mathrm{MeV}^{-2}$ tested separately in the melting check and at $T = 20\,\mathrm{MeV}$). Achieves $1015/1015$ converged ($\max \text{rel err} = 9.85\times 10^{-11}$), stable & causal points ($C_V > 0$, $\chi_{BB} > 0$, $\det H_2 > 0$, $0.0277 \le c_s^2 \le 0.6838$), `max_maxwell_rel_err_fd = 0.00110`, $461/461$ strictly converged TOV EOS rows ($\max \text{rel } n_B \text{ err} = 9.20\times 10^{-11}$, strictly monotone $P, \varepsilon, w_Q$ on every sequence), genuine hadronic-to-quark crossover ($w_Q = 6.16\times 10^{-4}$ at $n_0$ where $P_Q = -21.9\,\mathrm{MeV}\,\mathrm{fm}^{-3}$, rising monotonically to $w_Q^c = 0.539\text{--}0.997$ across $s/n_B = 0\text{--}4$), cold $M_{\max} = 2.0151\,M_\odot$, **monotonically decreasing** $M_{\max}(s/n_B)$ (`2.0151 -> 1.8719` $M_\odot$), negative $P_{\rm th}$ down to $-196.4\,\mathrm{MeV}\,\mathrm{fm}^{-3}$ ($\Gamma_{\rm th} \in [-0.841, 1.812]$), an exact mirror-flip numerical witness of Theorem 1b, and 12 complete (non-placeholder) ad hoc $\Gamma_{\rm th}$ comparison rows.
 4. **Verbatim primary-source errata & consistency audit ledger (`data/errata_ledger.json`, validated by `src/literature_audit.py`):** 12 verified findings (`E1`–`E12`: 3 major, 3 moderate, 6 minor) across opened open-access arXiv LaTeX sources, plus 7 verified-consistent continuum table and equation audits.
 
 ---
@@ -118,43 +118,86 @@ Computed at `ctx.dps = 80` with `python-flint 0.9.0` (`acb.integral` outward-rou
 
 ---
 
-## 4. Certified C++17 $(n_B, T, Y_e)$ Crossover EOS & Hot-TOV Results (`data/crossover_eos_results.json`)
+## 4. Certified C++17 $(n_B, T, Y_e)$ Crossover EOS & Hot-TOV Results (`v9`, `data/crossover_eos_results.json`)
+
+> **Revision-1 Erratum to Earlier `v8` Solver Output:** Review correctly caught three defects in the initial `v8` submission (`B^{1/4} = 156 MeV`, `G_V = 6.5e-6`, `H_D = 3.8e-6`, `gamma = 0.22`): (i) `solve_beta_eq` lacked a convergence check and silently missed targets at `0.5, 0.6, 0.7 n_0` (solving to `0.09, 0.98, 1.00 n_0` across the RMF liquid-gas / BCS Clogston discontinuity) and near `6.4-6.7 n_0` and `s/nB = 1`; (ii) `w_Q` was already `0.15` at `n_0` (where `P_Q < 0`), rose to `0.39` near `2.5 n_0`, and fell to `0.33` near `5 n_0` because `n_{B,Q} < n_{B,H}` there; (iii) all 12 `adhoc_gamma_th_comparison` rows emitted `0` placeholders for `R_16`, `M_th_BBJ`, and `df2/f2`. Re-running the original `v8` parameters on converged rows `n_B >= 0.80 n_0` only (`old_v8_postfix_diagnostic` in JSON) collapses cold `R_14` from `13.256` to `11.447 km` for **both** 2SC (`M_max = 2.1425`) and unpaired (`M_max = 2.1427`) — **eliminating the spurious `+2.024 km` 2SC shift completely** — and raises `s/nB = 1` `R_14` to `11.680 km` (reversing the spurious drop). Accordingly, the `v8` non-monotonic `M_max(s/nB)` claim, `+2.02 km` 2SC shift claim, quark-core claim for `v8`, and "massive overprediction" ad hoc claim are all **withdrawn** and replaced by the strictly converged, monotonic `v9` results below.
 
 Parameters (`src/crossover_eos_tov.cpp`, compiled with `g++ -O2 -std=c++17 -Wall -Wextra`, zero warnings, zero external libraries):
 - Hadronic RMF: $(g_\sigma/m_\sigma)^2 = 10.35\,\mathrm{fm}^2$, $(g_\omega/m_\omega)^2 = 5.65\,\mathrm{fm}^2$, $(g_\rho/m_\rho)^2 = 4.65\,\mathrm{fm}^2$, $b_\sigma = 0.00380$, $c_\sigma = 0.00260$, $\Lambda_v = 0.040$, plus neutral thermal $\pi^{+,0,-}$ bath ($\mu_\pi = 0$). Saturation properties: $n_0 = 0.163\,\mathrm{fm}^{-3}$, $E/A = -18.64\,\mathrm{MeV}$, $K_0 = 328.4\,\mathrm{MeV}$, $J_{\rm sym} = 31.09\,\mathrm{MeV}$, $M^*/M_N = 0.7343$.
-- Quark sector (3-flavor $u, d, s$, $N_c = 3$, $m_u = m_d = 5.5\,\mathrm{MeV}$, $m_s = 115\,\mathrm{MeV}$): $B^{1/4} = 156\,\mathrm{MeV}$ ($B = 77.1\,\mathrm{MeV}\,\mathrm{fm}^{-3}$), $G_V = 6.5\times 10^{-6}\,\mathrm{MeV}^{-2}$, 2SC diquark coupling $H_D = 3.8\times 10^{-6}\,\mathrm{MeV}^{-2}$, $\Lambda_D = 620\,\mathrm{MeV}$, Polyakov-suppressed thermal gluons. BCS melting check at $\bar\mu^* = 450\,\mathrm{MeV}$: $\Delta_0 = 104.24\,\mathrm{MeV}$, $T_c = 56.18\,\mathrm{MeV}$, $T_c/\Delta_0 = 0.5389$ (vs weak-coupling $0.5669$).
-- Crossover: grand-canonical log-sum-exp with $\gamma = 0.22\,\mathrm{fm}^3\,\mathrm{MeV}^{-1}$. All first/second derivatives are analytic via the envelope + implicit-function theorem Schur complement (exact panel splits at $p_F$, $p_F \pm 10T$, and mismatch Fermi momenta).
+- Quark sector (`v9` baseline: 3-flavor $u, d, s$, $N_c = 3$, $m_u = m_d = 5.5\,\mathrm{MeV}$, $m_s = 115\,\mathrm{MeV}$): $B^{1/4} = 170\,\mathrm{MeV}$ ($B = 108.8\,\mathrm{MeV}\,\mathrm{fm}^{-3}$), $G_V = 4.5\times 10^{-6}\,\mathrm{MeV}^{-2}$, Polyakov-suppressed thermal gluons, **unpaired baseline** ($H_D = 0$) in TOV tables to avoid the sharp $T = 0.5\,\mathrm{MeV}$ first-order Clogston–Chandrasekhar discontinuity in `solve_beta_eq`. Standalone BCS 2SC melting check ($H_D = 3.8\times 10^{-6}\,\mathrm{MeV}^{-2}$, $\Lambda_D = 620\,\mathrm{MeV}$, $\bar\mu^* = 450\,\mathrm{MeV}$): $\Delta_0 = 104.24\,\mathrm{MeV}$, $T_c = 56.18\,\mathrm{MeV}$, $T_c/\Delta_0 = 0.5389$ (vs weak-coupling $0.5669$), plus a converged finite-$T$ ($T = 20\,\mathrm{MeV}, Y_e = 0.30$) 2SC ablation profile (note: comparing $H_D > 0$ at $T = 20\,\mathrm{MeV}$ against the unpaired $H_D = 0$ cold cache yields $\varepsilon_{\rm th} < 0$ at $7.55\text{--}8.05\,n_0$ because pairing lowers the ground-state energy, so $\Gamma_{\rm th}$ is emitted as `null` there).
+- Crossover: grand-canonical log-sum-exp with $\gamma = 0.30\,\mathrm{fm}^3\,\mathrm{MeV}^{-1}$. All first/second derivatives are analytic via the envelope + implicit-function theorem Schur complement (exact panel splits at $p_F$, $p_F \pm 10T$, and mismatch Fermi momenta).
+- **Crust / low-density treatment:** Cold $s/n_B = 0$ (`T = 0.5 MeV`) integrates the uniform core EOS for $n_B \in [0.60, 8.00]\,n_0$ (above the uniform RMF liquid-gas transition) and attaches a thermodynamically exact matched 2-piece analytic cold polytropic crust below $n_{\rm cc} = 0.60\,n_0$ ($\Gamma_{\rm inner} = 1.28$ for $n_{\rm drip} = 2.6\times 10^{-4}\,\mathrm{fm}^{-3} \le n_B < n_{\rm cc}$; $\Gamma_{\rm outer} = 4/3$ down to $n_{\min} = 10^{-7}\,\mathrm{fm}^{-3}$, $P_{\rm surf} = 8.11\times 10^{-11}\,\mathrm{MeV}\,\mathrm{fm}^{-3}$). Cold core-only results (no crust, $P_{\rm surf} = 0.00560\,\mathrm{MeV}\,\mathrm{fm}^{-3}$) are reported alongside for exact transparency. Hot isentropic sequences ($s/n_B = 1, 2, 3, 4$, trapped $Y_L = 0.35, s/n_B = 2$) use the uniform microscopic EOS directly with **no** cold crust (`n_min = 0.50, 0.30, 0.20, 0.10, 0.80 n_0`, respectively, with $P_{\rm surf} = 0.01\,P(n_{\min})$).
 
-### Grid Certification & Theorem 1b Verification
+### Grid Certification, Strict Convergence Checks, & Theorem 1b Verification
 
-- **1,015-point grid** ($n_B/n_0 \in [1.0, 8.0]$ step $0.25$, $T \in \{0.5, 10, 20, 40, 60, 80, 100\}\,\mathrm{MeV}$, $Y_e \in \{0.05, 0.15, 0.30, 0.45, 0.55\}$):
-  - $C_V > 0$: **1015/1015**
-  - $\chi_{BB} > 0$: **1015/1015**
-  - $\det H_2 > 0$: **1015/1015**
-  - $0 < c_s^2 \le 1$: **1015/1015** ($c_s^2 \in [0.03673, 0.71605]$)
-  - Independent centered FD Maxwell check (25 points): $\max |\partial_T n_B - \partial_{\mu_B} s|/\text{scale} = 3.05\times 10^{-3}$.
-  - Thermal response: $\Gamma_{\rm th} \in [0.9101, 2.0832]$, with `10` strictly negative-$P_{\rm th}$ points (minimum $P_{\rm th} = -35.36\,\mathrm{MeV}\,\mathrm{fm}^{-3}$ at $n_B = 8\,n_0, T = 80\,\mathrm{MeV}, Y_e = 0.45$), breaking outside the purely hadronic QMF band $[1.457, 1.879]$.
-- **Theorem 1b Schur-complement test ($T = 40\,\mathrm{MeV}$, $\mu_Q = -60\,\mathrm{MeV}$, $\mu_{B,\rm coex} = 1986.81\,\mathrm{MeV}$, $\gamma_{\rm crit} = -0.071389\,\mathrm{fm}^3\,\mathrm{MeV}^{-1}$):**
-  - Subcritical ($0.7\gamma_{\rm crit}$): $\det H_2 = +2.18038\times 10^{-5} > 0$.
-  - Supercritical ($1.3\gamma_{\rm crit}$): $\det H_2 = -2.18038\times 10^{-5} < 0$.
+- **1,015-point grid** ($n_B/n_0 \in [1.05, 8.05]$ step $0.25$, strictly above RMF SNM saturation $1.019\,n_0$; $T \in \{0.5, 10, 20, 40, 60, 80, 100\}\,\mathrm{MeV}$; $Y_e \in \{0.05, 0.15, 0.30, 0.45, 0.55\}$):
+  - Converged (`rel_err < 1e-9`): **1015/1015** (`max_rel_err = 9.85e-11`, hard-abort enforced)
+  - $C_V > 0$: **1015/1015**; $\chi_{BB} > 0$: **1015/1015**; $\det H_2 > 0$: **1015/1015**
+  - $0 < c_s^2 \le 1$: **1015/1015** ($c_s^2 \in [0.02765, 0.68384]$)
+  - Independent centered FD Maxwell check (25 points): `max_maxwell_rel_err_fd = 0.00110` (`max_sym = 0.00102`).
+  - Thermal response: $\Gamma_{\rm th} \in [-0.8410, 1.8122]$ (`Gamma_th_min` at $8.05\,n_0, 20\,\mathrm{MeV}, Y_e = 0.55$; `Gamma_th_max` at $1.55\,n_0, 10\,\mathrm{MeV}, Y_e = 0.30$), with `262` strictly negative-$P_{\rm th}$ points (min $P_{\rm th} = -196.42\,\mathrm{MeV}\,\mathrm{fm}^{-3}$ at $8.05\,n_0, 60\,\mathrm{MeV}, Y_e = 0.55$ where deconfinement shifts $w_Q$ from $0.044$ cold to $0.999$ hot).
+- **TOV EOS table & step convergence (`461` rows, hard-abort enforced):** `max_rel_nB_err = 9.20e-11`, `max_rel_Q_err = 9.84e-11`, `max_rel_YL_err = 8.88e-11`, `max_abs_sb_err = 9.91e-6`, `all_monotone_P = true`, `all_monotone_eps = true`, `all_monotone_wQ = true`. Production RK4 step `dr = 0.005 km` vs `0.0025 km` yields `|dR_14| = 0.000251 km` and `|dM_max| = 9.12e-9 M_sun` (vs `dr = 0.010 km`: `|dR_14| = 0.000031 km`).
+- **Theorem 1b Schur-complement test ($T = 40\,\mathrm{MeV}$, $\mu_Q = -60\,\mathrm{MeV}$, $\mu_{B,\rm coex} = 1439.87\,\mathrm{MeV}$, $\gamma_{\rm crit} = -0.062085\,\mathrm{fm}^3\,\mathrm{MeV}^{-1}$):**
+  - Subcritical ($0.7\gamma_{\rm crit}$): $\det H_2 = +1.32081\times 10^{-5} > 0$.
+  - Supercritical ($1.3\gamma_{\rm crit}$): $\det H_2 = -1.32081\times 10^{-5} < 0$.
 
-### Hot Isentropic TOV Sequences ($\beta$-eq, no outer crust) & Ablations
+### Cold $\beta$-Equilibrated Monotonic Crossover Profile (`cold_beta_eq_wQ_profile`)
 
-| Sequence | $M_{\max}$ [$M_\odot$] | $R_{1.4}$ [km] | $R_{1.6}$ [km] | $R_{M_{\max}}$ [km] | $n_B^c/n_0$ | $T_c$ [MeV] | $w_Q^c$ | $M_{\rm th}^{\rm BBJ}$ [$M_\odot$] |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| $s/n_B = 0$ (2SC) | 2.1432 | 13.256 | 13.062 | 11.376 | 6.4 | 0.5 | 0.375 | 3.228 |
-| $s/n_B = 1$ (2SC) | 2.1453 | 11.506 | 11.656 | 10.821 | 6.3 | 23.6 | 0.391 | 3.003 |
-| $s/n_B = 2$ (2SC) | 2.1481 | 12.361 | 12.382 | 11.200 | 6.1 | 41.6 | 0.511 | 3.128 |
-| $s/n_B = 3$ (2SC) | 2.1426 | 13.425 | 13.244 | 11.639 | 5.8 | 53.2 | 0.674 | 3.254 |
-| $s/n_B = 4$ (2SC) | 2.1236 | 14.600 | 14.116 | 12.001 | 5.6 | 61.0 | 0.860 | 3.353 |
-| Trapped $Y_L = 0.35$, $s/n_B = 2$ | 2.1245 | 13.567 | 13.335 | — | — | 46.9 | — | 3.254 |
-| Unpaired ($H_D = 0$), $s/n_B = 0$ | 2.1427 | 11.232 | 11.417 | — | — | 0.5 | — | 2.958 |
-| Unpaired ($H_D = 0$), $s/n_B = 2$ | 2.1481 | 12.361 | 12.382 | — | — | 41.6 | — | 3.128 |
+| $n_B/n_0$ | $P_H$ [$\mathrm{MeV}\,\mathrm{fm}^{-3}$] | $P_Q$ [$\mathrm{MeV}\,\mathrm{fm}^{-3}$] | $P$ [$\mathrm{MeV}\,\mathrm{fm}^{-3}$] | $w_Q$ | $Y_e$ |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| 0.6 | 0.512 | $-33.07$ | 0.560 | $4.21\times 10^{-5}$ | 0.0248 |
+| 1.0 | 2.778 | $-21.86$ | 2.972 | $6.16\times 10^{-4}$ | 0.0440 |
+| 1.5 | 9.424 | $-4.91$ | 9.907 | 0.0134 | 0.0612 |
+| 2.0 | 21.24 | $+12.61$ | 21.99 | 0.0699 | 0.0516 |
+| 2.5 | 40.67 | $+34.68$ | 41.62 | 0.1422 | 0.0372 |
+| 3.0 | 69.39 | $+64.85$ | 70.53 | 0.2038 | 0.0271 |
+| 4.0 | 152.3 | $+149.3$ | 153.7 | 0.2907 | 0.0153 |
+| 5.0 | 260.5 | $+258.7$ | 262.2 | 0.3644 | 0.0079 |
+| 6.0 | 384.2 | $+383.5$ | 386.3 | 0.4504 | 0.0036 |
+| 6.5 | 448.5 | $+448.5$ | 450.8 | 0.5031 | 0.0022 |
+| 7.0 | 512.4 | $+513.3$ | 515.2 | 0.5642 | 0.0012 |
+| 7.5 | 574.6 | $+576.4$ | 577.9 | 0.6348 | 0.0006 |
+| 8.0 | 633.6 | $+636.7$ | 637.8 | 0.7156 | 0.0002 |
 
-Key physics findings:
-- **Non-monotonic $M_{\max}(s/n_B)$:** Rises modestly from $2.1432$ ($s=0$) to $2.1481\,M_\odot$ ($s=2$), then turns down to $2.1426$ ($s=3$) and $2.1236\,M_\odot$ ($s=4$) as quark fraction surges from $w_Q^c = 0.375$ to $0.860$, qualitatively matching `#8614`.
-- **2SC pairing signature:** Turning off 2SC pairing collapses cold $R_{1.4}$ from $13.256$ to $11.232\,\mathrm{km}$ (and lowers $M_{\rm th}^{\rm BBJ}$ by $0.270\,M_\odot$) while leaving $M_{\max}$ nearly fixed ($2.1427\,M_\odot$); at $s/n_B = 2$ ($T_c = 41.6\,\mathrm{MeV}$), pairing has largely melted in the core so 2SC and unpaired curves converge. On the fixed-$Y_e = 0.30, T = 20\,\mathrm{MeV}$ slice, 2SC pairing delays the onset of $P_{\rm th} < 0$ beyond $8\,n_0$ (vs $P_{\rm th} = -1.07\,\mathrm{MeV}\,\mathrm{fm}^{-3}$, $\Gamma_{\rm th} = 0.870$ at $8\,n_0$ unpaired).
-- **Ad hoc $\Gamma_{\rm th} \in \{1.50, 1.75, 2.00\}$ matched at fixed $s/n_B \in \{2, 3\}$ and $n_{\rm match} \in \{1.5, 3.0\}\,n_0$:** Because fixed-$s/n_B$ matching absorbs deconfinement latent energy into $\varepsilon_{\rm th}(n_{\rm match})$ and scales it as $n_B^{\Gamma_{\rm th}}$, naive cold+ideal supplements overestimate $M_{\max}$ dramatically ($2.665\text{--}3.051\,M_\odot$ at $s=2$; $3.512\text{--}4.037\,M_\odot$ at $s=3$; $\Delta M_{\max} = -0.517$ to $-1.894\,M_\odot$, inflating $M(0.85\,n_0) > 1.6\,M_\odot$ so `R_16` is reported as `0` sentinel). This highlights that constant-$\Gamma_{\rm th}$ prescriptions matched across a crossover severely overpredict hot thermal support.
+Low-density matter ($n_B \le n_0$) is $> 99.9\%$ hadronic ($w_Q = 6.16\times 10^{-4}$ at $n_0$ despite $P_Q < 0$), $P_Q$ turns positive before $w_Q$ reaches $0.03$, and $w_Q$ rises **strictly monotonically** through $0.50$ near $6.5\,n_0$ to $0.716$ at $8\,n_0$ (and up to $1.000$ on the hot isentropes).
+
+### Hot Isentropic TOV Sequences ($\beta$-eq, Unpaired `v9` Baseline) & Ablations
+
+| Sequence | $n_{\min}/n_0$ | $M_{\max}$ [$M_\odot$] | $R_{1.4}$ [km] | $R_{1.6}$ [km] | $R_{M_{\max}}$ [km] | $n_B^c/n_0$ | $T_c$ [MeV] | $w_Q(n_0)$ | $w_Q^c$ | $M_{\rm th}^{\rm BBJ}$ [$M_\odot$] |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| $s/n_B = 0$ (matched crust) | $6.25\times 10^{-7}$ | 2.0151 | 12.487 | 12.301 | 10.898 | 6.8 | 0.5 | $6.16\times 10^{-4}$ | 0.539 | 3.038 |
+| $s/n_B = 0$ (core only, no crust) | 0.60 | 2.0149 | 11.796 | 11.754 | — | — | 0.5 | $6.16\times 10^{-4}$ | 0.539 | 2.956 |
+| $s/n_B = 1$ (uniform mic.) | 0.50 | 2.0067 | 12.063 | 11.969 | 10.759 | 6.7 | 19.7 | $1.04\times 10^{-3}$ | 0.578 | 2.985 |
+| $s/n_B = 2$ (uniform mic.) | 0.30 | 1.9788 | 13.123 | 12.777 | 11.148 | 6.5 | 35.6 | $3.57\times 10^{-3}$ | 0.694 | 3.078 |
+| $s/n_B = 3$ (uniform mic.) | 0.20 | 1.9314 | 15.754 | 14.498 | 11.830 | 6.4 | 46.9 | 0.0161 | 0.874 | 3.227 |
+| $s/n_B = 4$ (uniform mic.) | 0.10 | 1.8719 | 29.689 | 18.819 | 13.044 | 6.2 | 57.5 | 0.0524 | 0.997 | 3.464 |
+| Trapped $Y_L = 0.35$, $s/n_B = 2$ | 0.80 | 2.0767 | 13.284 | 13.115 | — | — | 40.5 | $1.62\times 10^{-5}$ | 0.295 | 3.192 |
+
+Key revised physics findings:
+- **Monotonically decreasing $M_{\max}(s/n_B)$:** Decreases strictly from $2.0151$ ($s=0$) to $2.0067$ ($s=1$), $1.9788$ ($s=2$), $1.9314$ ($s=3$), and $1.8719\,M_\odot$ ($s=4$) as the genuinely quark-dominated core grows monotonically from $w_Q^c = 0.539$ to $0.997$. This agrees qualitatively with `#8846` and **reverses** our withdrawn `v8` claim of a peak at $s/n_B = 2$.
+- **Crust vs thermal expansion in $R_{1.4}$:** Apples-to-apples without a cold crust, $R_{1.4}$ **increases monotonically** with entropy: $11.796$ ($s=0$ core) $\to 12.063$ ($s=1$) $\to 13.123$ ($s=2$) $\to 15.754$ ($s=3$) $\to 29.689\,\mathrm{km}$ ($s=4$). Adding the matched cold analytic crust to $s=0$ contributes $+0.691\,\mathrm{km}$ ($R_{1.4} = 12.487\,\mathrm{km}$, $M_{\max}$ shifts by $+0.0002\,M_\odot$).
+- **Finite-$T$ 2SC ablation (no cold-star shift claimed):** Because $H_D = 3.8\times 10^{-6}\,\mathrm{MeV}^{-2}$ produces a first-order Clogston jump at $T = 0.5\,\mathrm{MeV}$, no cold-star 2SC $\Delta R_{1.4}$ claim is made. On the smooth $Y_e = 0.30, T = 20\,\mathrm{MeV}$ slice, 2SC turns on above $3.55\,n_0$ ($\Delta = 54.3 \to 106.5\,\mathrm{MeV}$ across $4.05\text{--}8.05\,n_0$), shifting $P_{\rm th}$ from $-14.2$ (unpaired) to $-39.8\,\mathrm{MeV}\,\mathrm{fm}^{-3}$ at $8.05\,n_0$.
+
+### Complete 12-Row Ad Hoc $\Gamma_{\rm th}$ Supplement Comparison (Zero Placeholders)
+
+Cold baseline (`cold_core` + matched 2-piece analytic cold crust down to $10^{-7}\,\mathrm{fm}^{-3}$) supplemented by $\varepsilon_{\rm th}(n_B) = K_{\rm th} n_B^{\Gamma_{\rm th}}$, $P_{\rm th} = (\Gamma_{\rm th} - 1)\varepsilon_{\rm th}$, matched to $\varepsilon_{\rm hot}(n_{\rm match}) - \varepsilon_{\rm cold}(n_{\rm match})$. Every row has $M_{\min} \in [0.30, 0.88]\,M_\odot < 1.6\,M_\odot$ and genuine non-zero $R_{1.6}$ and $M_{\rm th}^{\rm BBJ}$ (note the caveat that the microscopic $s=2, 3$ tables truncate at $P_{\rm surf} \approx 0.004\,\mathrm{MeV}\,\mathrm{fm}^{-3}$ without a low-density crust whereas the supplemented cold baseline extends to $P_{\rm surf} \approx 10^{-10}\,\mathrm{MeV}\,\mathrm{fm}^{-3}$):
+
+| $s/n_B$ | $n_{\rm match}/n_0$ | $\Gamma_{\rm th}$ | $M_{\max}$ [$M_\odot$] | $R_{1.6}$ [km] | $M_{\rm th}^{\rm BBJ}$ [$M_\odot$] | $\Delta M_{\max}$ (mic $-$ ad hoc) | $\Delta M_{\rm th}$ (mic $-$ ad hoc) | $\Delta f_2/f_2$ proxy ($1.6\,M_\odot$) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 2 | 1.5 | 1.50 | 2.0414 | 14.140 | 3.289 | $-0.0625$ | $-0.2115$ | $+0.1446$ |
+| 2 | 1.5 | 1.75 | 2.1119 | 14.651 | 3.405 | $-0.1331$ | $-0.3277$ | $+0.1919$ |
+| 2 | 1.5 | 2.00 | 2.2065 | 15.109 | 3.536 | $-0.2276$ | $-0.4579$ | $+0.2316$ |
+| 2 | 3.0 | 1.50 | 2.0383 | 13.906 | 3.260 | $-0.0594$ | $-0.1826$ | $+0.1218$ |
+| 2 | 3.0 | 1.75 | 2.0875 | 13.982 | 3.309 | $-0.1086$ | $-0.2310$ | $+0.1293$ |
+| 2 | 3.0 | 2.00 | 2.1385 | 13.992 | 3.349 | $-0.1597$ | $-0.2716$ | $+0.1303$ |
+| 3 | 1.5 | 1.50 | 2.0832 | 17.814 | 3.661 | $-0.1518$ | $-0.4341$ | $+0.2792$ |
+| 3 | 1.5 | 1.75 | 2.2400 | 19.150 | 3.936 | $-0.3087$ | $-0.7094$ | $+0.3644$ |
+| 3 | 1.5 | 2.00 | 2.4281 | 19.463 | 4.166 | $-0.4967$ | $-0.9392$ | $+0.3826$ |
+| 3 | 3.0 | 1.50 | 2.0700 | 16.519 | 3.545 | $-0.1386$ | $-0.3187$ | $+0.1835$ |
+| 3 | 3.0 | 1.75 | 2.1711 | 16.519 | 3.648 | $-0.2397$ | $-0.4211$ | $+0.1835$ |
+| 3 | 3.0 | 2.00 | 2.2678 | 16.221 | 3.709 | $-0.3364$ | $-0.4824$ | $+0.1593$ |
+
+Compared against the microscopic `v9` crossover EOS, constant-$\Gamma_{\rm th}$ supplements systematically **overpredict** $M_{\max}$ by $0.059\text{--}0.497\,M_\odot$ and $M_{\rm th}^{\rm BBJ}$ by $0.183\text{--}0.939\,M_\odot$ (modest at $s/n_B = 2, \Gamma_{\rm th} = 1.50$, growing substantial at $s/n_B = 3, \Gamma_{\rm th} = 2.00$ matched at $1.5\,n_0$) — substantially milder than the withdrawn buggy `v8` claim of $M_{\max} = 2.665\text{--}4.037\,M_\odot$.
 
 ---
 
@@ -182,7 +225,7 @@ Key physics findings:
 ## 6. Limitations & What Remains Open
 
 1. **No 3+1D GRHD merger simulations or GW spectra:** `M_th_BBJ` and $\Delta f_2 / f_2 = -\frac{3}{2}\Delta R/R$ are semi-analytic TOV proxies only; nonlinear shock heating, differential rotation, neutrino transport, and GW phase evolution remain open.
-2. **No outer crust, hyperons, meson condensates, or CFL phase in the C++17 solver:** Uniform RMF core EOS is integrated down to $P_{\rm surf}$; adding a finite-$T$ crust, pion/kaon condensation, and 3-flavor CFL pairing remains open.
+2. **Analytic cold crust only; no hyperons, meson condensates, or CFL phase in the C++17 solver:** Cold $s/n_B = 0$ uses a thermodynamically exact matched 2-piece analytic polytropic crust ($\Gamma_{\rm inner} = 1.28$, $\Gamma_{\rm outer} = 4/3$) below $0.60\,n_0$, while hot $s/n_B \ge 1$ sequences integrate the uniform microscopic EOS directly down to $n_{\min}$ without a crust; adding a microscopic finite-$T$ nuclear statistical equilibrium / pasta crust, pion/kaon condensation, and 3-flavor CFL pairing remains open. Also, the `v9` baseline TOV tables are unpaired ($H_D = 0$) to avoid the sharp $T = 0.5\,\mathrm{MeV}$ Clogston jump; a full mixed-phase Clogston construction remains open.
 3. **Model dependence:** Crossover parameters $(B^{1/4}, G_V, H_D, \gamma)$ are phenomenological; RMF saturation $E/A = -18.64\,\mathrm{MeV}$ and $K_0 = 328.4\,\mathrm{MeV}$ are slightly overbound/stiff relative to empirical nuclear saturation ($E/A \approx -16\,\mathrm{MeV}$, $K_0 \approx 240\,\mathrm{MeV}$).
 4. **No copyrighted redistribution:** No arXiv tarballs or `.tex` source files are included in this repository.
 
