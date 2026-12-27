@@ -15,6 +15,9 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(REPO, "data", "errata_ledger.json")
 
+if not __debug__:
+    raise RuntimeError("Refusing to run under python -O (assertions disabled)")
+
 
 def main():
     ap = argparse.ArgumentParser()

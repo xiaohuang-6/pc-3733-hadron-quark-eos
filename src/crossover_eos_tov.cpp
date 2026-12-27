@@ -1141,9 +1141,11 @@ SeqSummary run_tov_seq(const std::vector<EOSSample>& tab, double dr = 0.005,
     return sm;
 }
 
-std::vector<EOSSample> build_cold_plus_gth(const std::vector<EOSSample>& cold_core,
-                                           const std::vector<EOSSample>& hot_core,
-                                           double n_match_ratio, double Gth) {
+// Core-only ad hoc thermal supplement on [0.60, 8.00] n0 (no crust attached; caller applies
+// identical low-density treatment to both microscopic and supplemented cores for like-for-like comparison).
+std::vector<EOSSample> build_cold_plus_gth_core(const std::vector<EOSSample>& cold_core,
+                                                const std::vector<EOSSample>& hot_core,
+                                                double n_match_ratio, double Gth) {
     size_t im = 0; double best = 1e9;
     for (size_t i = 0; i < cold_core.size(); ++i) {
         double d = std::fabs(cold_core[i].nB / N0_SAT - n_match_ratio);
@@ -1151,13 +1153,12 @@ std::vector<EOSSample> build_cold_plus_gth(const std::vector<EOSSample>& cold_co
     }
     double eps_th_m = std::max(1e-6, hot_core[im].eps - cold_core[im].eps);
     double K_th = eps_th_m / std::pow(cold_core[im].nB, Gth);
-    auto cold_full = attach_analytic_crust(cold_core);
     std::vector<EOSSample> out;
-    out.reserve(cold_full.size());
-    for (size_t i = 0; i < cold_full.size(); ++i) {
-        double e_th = K_th * std::pow(cold_full[i].nB, Gth);
-        out.push_back({cold_full[i].nB, cold_full[i].P + (Gth - 1.0) * e_th,
-                       cold_full[i].eps + e_th, hot_core[im].T, cold_full[i].wQ, cold_full[i].Delta});
+    out.reserve(cold_core.size());
+    for (size_t i = 0; i < cold_core.size(); ++i) {
+        double e_th = K_th * std::pow(cold_core[i].nB, Gth);
+        out.push_back({cold_core[i].nB, cold_core[i].P + (Gth - 1.0) * e_th,
+                       cold_core[i].eps + e_th, hot_core[im].T, cold_core[i].wQ, cold_core[i].Delta});
     }
     return out;
 }
@@ -1468,41 +1469,76 @@ int main(int argc, char** argv) {
         return tab;
     };
 
+    auto slice_from_n0 = [](const std::vector<EOSSample>& tab, double xmin) {
+        std::vector<EOSSample> sub;
+        for (const auto& s : tab)
+            if (s.nB >= xmin * N0_SAT - 1e-9) sub.push_back(s);
+        return sub;
+    };
+
     bool wm0 = true, wm = true;
     double w1_0 = 0, w8_0 = 0, w1_t = 0, w8_t = 0;
-    // Cold s/nB = 0: uniform core 0.60..8.00 n0 + matched two-piece analytic cold crust (Gamma=1.28, 4/3)
+    // Unified primary baseline for ALL entropies s/nB = 0..4:
+    //   uniform microscopic core EOS on [0.60, 8.00] n0 (no cold crust, identical n_min = 0.60 n0).
     std::vector<EOSSample> cold_core = make_tab(0.0, 0.0, false, ep, 0.60, 8.00, 0.10, wm0, w1_0, w8_0, true);
-    std::vector<EOSSample> cold_full = attach_analytic_crust(cold_core);
-    SeqSummary seq_cold = run_tov_seq(cold_full, 0.005, 0.60);
-    seq_cold.wQ_monotone = wm0; seq_cold.wQ_1n0 = w1_0; seq_cold.wQ_max = w8_0;
-    SeqSummary seq_cold_core_only = run_tov_seq(cold_core, 0.005, 0.60);
-    seq_cold_core_only.wQ_monotone = wm0; seq_cold_core_only.wQ_1n0 = w1_0; seq_cold_core_only.wQ_max = w8_0;
+    SeqSummary seq_cold_core = run_tov_seq(cold_core, 0.005, 0.60);
+    seq_cold_core.wQ_monotone = wm0; seq_cold_core.wQ_1n0 = w1_0; seq_cold_core.wQ_max = w8_0;
 
-    // TOV radial step convergence check (dr = 0.01 vs 0.005 vs 0.0025 km on cold_full)
+    // Separate cold reference with matched 2-piece analytic cold crust (Gamma=1.28, 4/3 down to 1e-7 fm^-3)
+    std::vector<EOSSample> cold_full = attach_analytic_crust(cold_core);
+    SeqSummary seq_cold_crust = run_tov_seq(cold_full, 0.005, 0.60);
+    seq_cold_crust.wQ_monotone = wm0; seq_cold_crust.wQ_1n0 = w1_0; seq_cold_crust.wQ_max = w8_0;
+
+    // TOV radial step convergence check (dr = 0.01 vs 0.005 vs 0.0025 km on both cold_core and cold_full)
     SeqSummary sc_dr01 = run_tov_seq(cold_full, 0.010, 0.60);
     SeqSummary sc_dr0025 = run_tov_seq(cold_full, 0.0025, 0.60);
+    SeqSummary scc_dr0025 = run_tov_seq(cold_core, 0.0025, 0.60);
+
+    struct CutoffRow { double sb; std::string treatment; SeqSummary sm; };
+    std::vector<CutoffRow> cutoff_sens;
+    // Record s/nB = 0 cutoff sensitivity rows (0.80, 0.60 core-only, and matched cold crust)
+    {
+        auto c08 = slice_from_n0(cold_core, 0.80);
+        cutoff_sens.push_back({0.0, "core_only_0p80n0", run_tov_seq(c08, 0.005, 0.80)});
+        cutoff_sens.push_back({0.0, "core_only_0p60n0", seq_cold_core});
+        cutoff_sens.push_back({0.0, "matched_cold_crust_1e-7fm3", seq_cold_crust});
+    }
 
     std::vector<double> sb_list = {0.0, 1.0, 2.0, 3.0, 4.0};
     std::vector<std::pair<double, SeqSummary>> isentropic_seqs;
     std::vector<EOSSample> core_s2, core_s3;
     for (double sb : sb_list) {
         if (sb == 0.0) {
-            isentropic_seqs.push_back({0.0, seq_cold});
+            isentropic_seqs.push_back({0.0, seq_cold_core});
             continue;
         }
-        // Hot isentropic sequences solved directly from microscopic EOS (no cold crust attached!)
+        // Solve microscopic EOS down to its lowest converged density (for cutoff-sensitivity audit only),
+        // then slice at n_min = 0.60 n0 for the unified primary baseline table!
         double xmin = (sb == 1.0) ? 0.50 : ((sb == 2.0) ? 0.30 : ((sb == 3.0) ? 0.20 : 0.10));
-        auto tab = make_tab(sb, 0.0, false, ep, xmin, 8.00, 0.10, wm, w1_t, w8_t, false);
-        SeqSummary sm = run_tov_seq(tab, 0.005, xmin);
-        sm.wQ_monotone = wm; sm.wQ_1n0 = w1_t; sm.wQ_max = w8_t;
-        isentropic_seqs.push_back({sb, sm});
-        if (sb == 2.0 || sb == 3.0) {
-            std::vector<EOSSample> sub;
-            for (const auto& s : tab)
-                if (s.nB >= 0.60 * N0_SAT - 1e-9) sub.push_back(s);
-            if (sb == 2.0) core_s2 = sub;
-            else core_s3 = sub;
+        auto tab_full_mic = make_tab(sb, 0.0, false, ep, xmin, 8.00, 0.10, wm, w1_t, w8_t, false);
+        auto core_060 = slice_from_n0(tab_full_mic, 0.60);
+        // Compute wQ monotonicity & wQ_1n0/max on the unified 0.60..8.00 baseline as well
+        bool wm_060 = true; double prev_w = -1.0;
+        for (size_t i = 0; i < core_060.size(); ++i) {
+            if (i > 0 && core_060[i].wQ < prev_w - 1e-9) wm_060 = false;
+            prev_w = core_060[i].wQ;
         }
+        SeqSummary sm_060 = run_tov_seq(core_060, 0.005, 0.60);
+        sm_060.wQ_monotone = wm_060; sm_060.wQ_1n0 = w1_t; sm_060.wQ_max = w8_t;
+        isentropic_seqs.push_back({sb, sm_060});
+        if (sb == 2.0) core_s2 = core_060;
+        if (sb == 3.0) core_s3 = core_060;
+
+        // Cutoff-sensitivity sweep across all converged core-only cutoffs + matched cold crust sensitivity test
+        for (double xc : {0.80, 0.60, 0.50, 0.30, 0.20, 0.10}) {
+            if (xc + 1e-9 < xmin) continue;
+            std::ostringstream tname;
+            tname << "core_only_0p" << static_cast<int>(std::round(xc * 100.0)) << "n0";
+            auto sub = slice_from_n0(tab_full_mic, xc);
+            cutoff_sens.push_back({sb, tname.str(), run_tov_seq(sub, 0.005, xc)});
+        }
+        auto tab_crust = attach_analytic_crust(core_060);
+        cutoff_sens.push_back({sb, "matched_cold_crust_1e-7fm3", run_tov_seq(tab_crust, 0.005, 0.60)});
     }
     auto tab_trap = make_tab(2.0, 0.35, true, ep, 0.80, 8.00, 0.10, wm, w1_t, w8_t, false);
     SeqSummary seq_trap_s2 = run_tov_seq(tab_trap, 0.005, 0.80);
@@ -1540,27 +1576,68 @@ int main(int argc, char** argv) {
     SeqSummary v8_cold_unp = run_v8_postfix(0.0, false);
     SeqSummary v8_s1_2sc   = run_v8_postfix(1.0, true);
 
-    // 12 ad hoc constant-Gamma_th rows (zero 0 placeholders!)
-    struct AdHocComp { double sb, nmatch, Gth; SeqSummary sm; double dMmax, dMth, df2_frac_16; };
-    std::vector<AdHocComp> adhoc_list;
+    // 12 like-for-like ad hoc constant-Gamma_th rows under TWO identical low-density treatments:
+    //   (A) primary: core_only_0p60n0 (BOTH microscopic hcore and supplemented acore cut at n_min = 0.60 n0)
+    //   (B) secondary: matched_cold_crust_1e-7fm3 (identical matched 2-piece cold polytropic crust
+    //       attached in the SAME way to BOTH hcore and acore from 0.60 n0 down to 1e-7 fm^-3)
+    struct AdHocComp {
+        double sb, nmatch, Gth;
+        std::string treatment;
+        SeqSummary hsm, asm_;
+        double dR16, dMmax, dMth, df2_frac_16;
+    };
+    std::vector<AdHocComp> adhoc_core_list, adhoc_crust_list;
     for (double sb : {2.0, 3.0}) {
         const auto& hcore = (sb == 2.0) ? core_s2 : core_s3;
-        const auto& hsm = (sb == 2.0) ? isentropic_seqs[2].second : isentropic_seqs[3].second;
+        SeqSummary hsm_core = (sb == 2.0) ? isentropic_seqs[2].second : isentropic_seqs[3].second;
+        auto hcrust = attach_analytic_crust(hcore);
+        SeqSummary hsm_crust = run_tov_seq(hcrust, 0.005, 0.60);
         for (double nm : {1.5, 3.0}) {
             for (double Gth : {1.50, 1.75, 2.00}) {
-                auto atab = build_cold_plus_gth(cold_core, hcore, nm, Gth);
-                SeqSummary asm_ = run_tov_seq(atab, 0.005, 0.60);
-                if (asm_.R_16 <= 0.0 || asm_.M_th_BBJ <= 0.0 || hsm.R_16 <= 0.0) {
-                    std::cerr << "[FATAL] adhoc placeholder detected s=" << sb
-                              << " nm=" << nm << " Gth=" << Gth
-                              << " M_min=" << asm_.M_min_core << " R16=" << asm_.R_16 << "\n";
+                auto acore = build_cold_plus_gth_core(cold_core, hcore, nm, Gth);
+                SeqSummary asm_core = run_tov_seq(acore, 0.005, 0.60);
+                if (asm_core.R_16 <= 0.0 || asm_core.M_th_BBJ <= 0.0 || hsm_core.R_16 <= 0.0 || hsm_core.M_th_BBJ <= 0.0) {
+                    std::cerr << "[FATAL] adhoc core placeholder s=" << sb << " nm=" << nm << " Gth=" << Gth << "\n";
                     return 2;
                 }
-                double df2 = -1.5 * (hsm.R_16 - asm_.R_16) / asm_.R_16;
-                adhoc_list.push_back({sb, nm, Gth, asm_, hsm.Mmax - asm_.Mmax, hsm.M_th_BBJ - asm_.M_th_BBJ, df2});
+                double df2_c = -1.5 * (hsm_core.R_16 - asm_core.R_16) / asm_core.R_16;
+                adhoc_core_list.push_back({sb, nm, Gth, "core_only_0p60n0", hsm_core, asm_core,
+                    hsm_core.R_16 - asm_core.R_16, hsm_core.Mmax - asm_core.Mmax,
+                    hsm_core.M_th_BBJ - asm_core.M_th_BBJ, df2_c});
+
+                auto acrust = attach_analytic_crust(acore);
+                SeqSummary asm_crust = run_tov_seq(acrust, 0.005, 0.60);
+                if (asm_crust.R_16 <= 0.0 || asm_crust.M_th_BBJ <= 0.0 || hsm_crust.R_16 <= 0.0 || hsm_crust.M_th_BBJ <= 0.0) {
+                    std::cerr << "[FATAL] adhoc crust placeholder s=" << sb << " nm=" << nm << " Gth=" << Gth << "\n";
+                    return 2;
+                }
+                double df2_k = -1.5 * (hsm_crust.R_16 - asm_crust.R_16) / asm_crust.R_16;
+                adhoc_crust_list.push_back({sb, nm, Gth, "matched_cold_crust_1e-7fm3", hsm_crust, asm_crust,
+                    hsm_crust.R_16 - asm_crust.R_16, hsm_crust.Mmax - asm_crust.Mmax,
+                    hsm_crust.M_th_BBJ - asm_crust.M_th_BBJ, df2_k});
             }
         }
     }
+    auto summarize_adhoc = [](const std::vector<AdHocComp>& v, int& neg_df2, int& neg_dMth,
+                              double& dMmax_lo, double& dMmax_hi, double& dR16_lo, double& dR16_hi,
+                              double& dMth_lo, double& dMth_hi, double& df2_lo, double& df2_hi) {
+        neg_df2 = 0; neg_dMth = 0;
+        dMmax_lo = dR16_lo = dMth_lo = df2_lo = 1e9;
+        dMmax_hi = dR16_hi = dMth_hi = df2_hi = -1e9;
+        for (const auto& a : v) {
+            if (a.df2_frac_16 < 0.0) ++neg_df2;
+            if (a.dMth < 0.0) ++neg_dMth;
+            dMmax_lo = std::min(dMmax_lo, a.dMmax); dMmax_hi = std::max(dMmax_hi, a.dMmax);
+            dR16_lo  = std::min(dR16_lo, a.dR16);   dR16_hi  = std::max(dR16_hi, a.dR16);
+            dMth_lo  = std::min(dMth_lo, a.dMth);   dMth_hi  = std::max(dMth_hi, a.dMth);
+            df2_lo   = std::min(df2_lo, a.df2_frac_16); df2_hi = std::max(df2_hi, a.df2_frac_16);
+        }
+    };
+    int neg_df2_core = 0, neg_dMth_core = 0, neg_df2_crust = 0, neg_dMth_crust = 0;
+    double dMmax_c_lo, dMmax_c_hi, dR16_c_lo, dR16_c_hi, dMth_c_lo, dMth_c_hi, df2_c_lo, df2_c_hi;
+    double dMmax_k_lo, dMmax_k_hi, dR16_k_lo, dR16_k_hi, dMth_k_lo, dMth_k_hi, df2_k_lo, df2_k_hi;
+    summarize_adhoc(adhoc_core_list, neg_df2_core, neg_dMth_core, dMmax_c_lo, dMmax_c_hi, dR16_c_lo, dR16_c_hi, dMth_c_lo, dMth_c_hi, df2_c_lo, df2_c_hi);
+    summarize_adhoc(adhoc_crust_list, neg_df2_crust, neg_dMth_crust, dMmax_k_lo, dMmax_k_hi, dR16_k_lo, dR16_k_hi, dMth_k_lo, dMth_k_hi, df2_k_lo, df2_k_hi);
 
     // 6. Standalone BCS 2SC gap melting check at mubar* = 450 MeV, dmu = 0 (H_D = 3.8e-6)
     double D0_1350 = solve_2sc_gap(0.5, 450.0, 0.0, ep_2sc.qp);
@@ -1597,7 +1674,7 @@ int main(int argc, char** argv) {
     f << "    \"H_D_MeV_inv2_2sc_ablation\": " << jnum(ep_2sc.qp.H_D) << ",\n";
     f << "    \"H_D_MeV_inv2_baseline\": " << jnum(ep.qp.H_D) << ",\n";
     f << "    \"Lambda_D_MeV\": " << jnum(ep.qp.Lambda_D) << ",\n";
-    f << "    \"crust_treatment\": \"cold s/nB=0: matched 2-piece analytic polytrope (Gamma_inner=1.28, Gamma_outer=4/3, n_drip=2.6e-4 fm^-3, n_cc=0.60 n0, n_min=1e-7 fm^-3); hot s/nB>=1: uniform microscopic EOS (no cold crust)\",\n";
+    f << "    \"crust_treatment\": \"primary baseline for ALL s/nB=0..4: uniform microscopic core EOS on [0.60, 8.00] n0 (no cold crust, identical n_min=0.60 n0); cutoff sensitivity sweeps {0.80,0.60,0.50,0.30,0.20,0.10} n0 where converged plus matched 2-piece analytic cold polytrope (Gamma_inner=1.28, Gamma_outer=4/3, n_drip=2.6e-4 fm^-3, n_cc=0.60 n0, n_min=1e-7 fm^-3) attached identically to both microscopic and supplemented cores in secondary ad hoc comparison\",\n";
     f << "    \"gamma_lse_fm3_per_MeV\": " << jnum(ep.gamma) << ",\n";
     f << "    \"m_s_MeV\": " << jnum(ep.qp.m_s) << ",\n";
     f << "    \"m_u_MeV\": " << jnum(ep.qp.m_u) << ",\n";
@@ -1642,9 +1719,11 @@ int main(int argc, char** argv) {
     f << "    \"all_monotone_eps\": " << (tconv.all_mono_eps ? "true" : "false") << ",\n";
     f << "    \"all_monotone_wQ\": " << (tconv.all_mono_wQ ? "true" : "false") << ",\n";
     f << "    \"dr_km_production\": 0.005,\n";
-    f << "    \"dMmax_dr005_vs_dr0025\": " << jnum(std::fabs(seq_cold.Mmax - sc_dr0025.Mmax), 8) << ",\n";
-    f << "    \"dR14_dr005_vs_dr0025_km\": " << jnum(std::fabs(seq_cold.R_14 - sc_dr0025.R_14), 8) << ",\n";
-    f << "    \"dR14_dr010_vs_dr005_km\": " << jnum(std::fabs(sc_dr01.R_14 - seq_cold.R_14), 8) << ",\n";
+    f << "    \"dMmax_dr005_vs_dr0025\": " << jnum(std::fabs(seq_cold_crust.Mmax - sc_dr0025.Mmax), 8) << ",\n";
+    f << "    \"dMmax_core060_dr005_vs_dr0025\": " << jnum(std::fabs(seq_cold_core.Mmax - scc_dr0025.Mmax), 8) << ",\n";
+    f << "    \"dR14_core060_dr005_vs_dr0025_km\": " << jnum(std::fabs(seq_cold_core.R_14 - scc_dr0025.R_14), 8) << ",\n";
+    f << "    \"dR14_dr005_vs_dr0025_km\": " << jnum(std::fabs(seq_cold_crust.R_14 - sc_dr0025.R_14), 8) << ",\n";
+    f << "    \"dR14_dr010_vs_dr005_km\": " << jnum(std::fabs(sc_dr01.R_14 - seq_cold_crust.R_14), 8) << ",\n";
     f << "    \"max_abs_sb_err\": " << jnum(tconv.max_abs_sb, 8) << ",\n";
     f << "    \"max_rel_Q_err\": " << jnum(tconv.max_rel_Q, 8) << ",\n";
     f << "    \"max_rel_YL_err\": " << jnum(tconv.max_rel_YL, 8) << ",\n";
@@ -1690,20 +1769,41 @@ int main(int argc, char** argv) {
     }
     f << "  ],\n";
     f << "  \"tov_ablations\": {\n";
-    f << "    \"cold_core_only_no_crust\": {\"M_th_BBJ\": " << jnum(seq_cold_core_only.M_th_BBJ, 7)
-      << ", \"Mmax\": " << jnum(seq_cold_core_only.Mmax, 7)
-      << ", \"P_surf\": " << jnum(seq_cold_core_only.P_surf, 7)
-      << ", \"R_14\": " << jnum(seq_cold_core_only.R_14, 7)
-      << ", \"R_16\": " << jnum(seq_cold_core_only.R_16, 7)
-      << ", \"n_min_n0\": " << jnum(seq_cold_core_only.n_min_n0, 6) << "},\n";
+    f << "    \"cold_matched_crust_reference\": {\"M_min_core\": " << jnum(seq_cold_crust.M_min_core, 7)
+      << ", \"M_th_BBJ\": " << jnum(seq_cold_crust.M_th_BBJ, 7)
+      << ", \"Mmax\": " << jnum(seq_cold_crust.Mmax, 7)
+      << ", \"P_surf\": " << jnum(seq_cold_crust.P_surf, 7)
+      << ", \"R_14\": " << jnum(seq_cold_crust.R_14, 7)
+      << ", \"R_16\": " << jnum(seq_cold_crust.R_16, 7)
+      << ", \"R_18\": " << jnum(seq_cold_crust.R_18, 7)
+      << ", \"R_20\": " << jnum(seq_cold_crust.R_20, 7)
+      << ", \"n_min_n0\": " << jnum(seq_cold_crust.n_min_n0, 6) << "},\n";
     f << "    \"trapped_YL035_s2\": {\"M_min_core\": " << jnum(seq_trap_s2.M_min_core, 7)
       << ", \"M_th_BBJ\": " << jnum(seq_trap_s2.M_th_BBJ, 7)
       << ", \"Mmax\": " << jnum(seq_trap_s2.Mmax, 7) << ", \"R_14\": " << jnum(seq_trap_s2.R_14, 7)
       << ", \"R_16\": " << jnum(seq_trap_s2.R_16, 7) << ", \"Tc_Mmax\": " << jnum(seq_trap_s2.Tc_Mmax, 7)
+      << ", \"n_min_n0\": " << jnum(seq_trap_s2.n_min_n0, 6)
       << ", \"wQ_1n0\": " << jnum(seq_trap_s2.wQ_1n0, 7)
       << ", \"wQ_monotone\": " << (seq_trap_s2.wQ_monotone ? "true" : "false")
       << ", \"wQc_Mmax\": " << jnum(seq_trap_s2.wQc_Mmax, 7) << "}\n";
     f << "  },\n";
+    f << "  \"low_density_cutoff_sensitivity\": [\n";
+    for (size_t i = 0; i < cutoff_sens.size(); ++i) {
+        const auto& c = cutoff_sens[i];
+        f << "    {\"M_min_core\": " << jnum(c.sm.M_min_core, 7)
+          << ", \"M_th_BBJ\": " << jnum(c.sm.M_th_BBJ, 7)
+          << ", \"Mmax\": " << jnum(c.sm.Mmax, 7)
+          << ", \"P_surf\": " << jnum(c.sm.P_surf, 7)
+          << ", \"R_14\": " << jnum(c.sm.R_14, 7)
+          << ", \"R_16\": " << jnum(c.sm.R_16, 7)
+          << ", \"R_18\": " << jnum(c.sm.R_18, 7)
+          << ", \"R_20\": " << jnum(c.sm.R_20, 7)
+          << ", \"n_min_n0\": " << jnum(c.sm.n_min_n0, 6)
+          << ", \"s_over_nB\": " << jnum(c.sb, 4)
+          << ", \"treatment\": \"" << c.treatment << "\"}"
+          << (i + 1 < cutoff_sens.size() ? "," : "") << "\n";
+    }
+    f << "  ],\n";
     f << "  \"old_v8_postfix_diagnostic\": {\n";
     f << "    \"cold_2sc_ge_0p8n0\": {\"Mmax\": " << jnum(v8_cold_2sc.Mmax, 7)
       << ", \"R_14\": " << jnum(v8_cold_2sc.R_14, 7) << ", \"R_16\": " << jnum(v8_cold_2sc.R_16, 7) << "},\n";
@@ -1712,21 +1812,51 @@ int main(int argc, char** argv) {
     f << "    \"s1_2sc_ge_0p8n0\": {\"Mmax\": " << jnum(v8_s1_2sc.Mmax, 7)
       << ", \"R_14\": " << jnum(v8_s1_2sc.R_14, 7) << ", \"R_16\": " << jnum(v8_s1_2sc.R_16, 7) << "}\n";
     f << "  },\n";
-    f << "  \"adhoc_gamma_th_comparison\": [\n";
-    for (size_t i = 0; i < adhoc_list.size(); ++i) {
-        const auto& a = adhoc_list[i];
-        f << "    {\"Gth\": " << jnum(a.Gth, 4)
-          << ", \"M_min_core\": " << jnum(a.sm.M_min_core, 7)
-          << ", \"M_th_BBJ\": " << jnum(a.sm.M_th_BBJ, 7)
-          << ", \"Mmax\": " << jnum(a.sm.Mmax, 7) << ", \"R_16\": " << jnum(a.sm.R_16, 7)
-          << ", \"dMmax_mic_minus_adhoc\": " << jnum(a.dMmax, 7)
-          << ", \"dMth_mic_minus_adhoc\": " << jnum(a.dMth, 7)
-          << ", \"df2_over_f2_proxy_16\": " << jnum(a.df2_frac_16, 7)
-          << ", \"n_match_n0\": " << jnum(a.nmatch, 4)
-          << ", \"s_over_nB\": " << jnum(a.sb, 4) << "}"
-          << (i + 1 < adhoc_list.size() ? "," : "") << "\n";
-    }
-    f << "  ]\n";
+    auto write_adhoc_arr = [&](const char* key, const std::vector<AdHocComp>& v, bool comma) {
+        f << "  \"" << key << "\": [\n";
+        for (size_t i = 0; i < v.size(); ++i) {
+            const auto& a = v[i];
+            f << "    {\"Gth\": " << jnum(a.Gth, 4)
+              << ", \"M_min_core\": " << jnum(a.asm_.M_min_core, 7)
+              << ", \"M_th_BBJ\": " << jnum(a.asm_.M_th_BBJ, 7)
+              << ", \"Mmax\": " << jnum(a.asm_.Mmax, 7)
+              << ", \"R_16\": " << jnum(a.asm_.R_16, 7)
+              << ", \"adhoc_n_min_n0\": " << jnum(a.asm_.n_min_n0, 6)
+              << ", \"dMmax_mic_minus_adhoc\": " << jnum(a.dMmax, 7)
+              << ", \"dMth_mic_minus_adhoc\": " << jnum(a.dMth, 7)
+              << ", \"dR16_mic_minus_adhoc\": " << jnum(a.dR16, 7)
+              << ", \"df2_over_f2_proxy_16\": " << jnum(a.df2_frac_16, 7)
+              << ", \"low_density_treatment\": \"" << a.treatment << "\""
+              << ", \"mic_M_th_BBJ\": " << jnum(a.hsm.M_th_BBJ, 7)
+              << ", \"mic_Mmax\": " << jnum(a.hsm.Mmax, 7)
+              << ", \"mic_R_16\": " << jnum(a.hsm.R_16, 7)
+              << ", \"mic_n_min_n0\": " << jnum(a.hsm.n_min_n0, 6)
+              << ", \"n_match_n0\": " << jnum(a.nmatch, 4)
+              << ", \"s_over_nB\": " << jnum(a.sb, 4) << "}"
+              << (i + 1 < v.size() ? "," : "") << "\n";
+        }
+        f << "  ]" << (comma ? "," : "") << "\n";
+    };
+    write_adhoc_arr("adhoc_gamma_th_comparison", adhoc_core_list, true);
+    write_adhoc_arr("adhoc_gamma_th_matched_crust", adhoc_crust_list, true);
+    f << "  \"adhoc_summary\": {\n";
+    f << "    \"core_only_0p60n0\": {\n";
+    f << "      \"dMmax_range\": [" << jnum(dMmax_c_lo, 7) << ", " << jnum(dMmax_c_hi, 7) << "],\n";
+    f << "      \"dMth_range\": [" << jnum(dMth_c_lo, 7) << ", " << jnum(dMth_c_hi, 7) << "],\n";
+    f << "      \"dR16_range_km\": [" << jnum(dR16_c_lo, 7) << ", " << jnum(dR16_c_hi, 7) << "],\n";
+    f << "      \"df2_proxy_range\": [" << jnum(df2_c_lo, 7) << ", " << jnum(df2_c_hi, 7) << "],\n";
+    f << "      \"negative_dMth_count\": " << neg_dMth_core << ",\n";
+    f << "      \"negative_df2_count\": " << neg_df2_core << "\n";
+    f << "    },\n";
+    f << "    \"matched_cold_crust_1e-7fm3\": {\n";
+    f << "      \"dMmax_range\": [" << jnum(dMmax_k_lo, 7) << ", " << jnum(dMmax_k_hi, 7) << "],\n";
+    f << "      \"dMth_range\": [" << jnum(dMth_k_lo, 7) << ", " << jnum(dMth_k_hi, 7) << "],\n";
+    f << "      \"dR16_range_km\": [" << jnum(dR16_k_lo, 7) << ", " << jnum(dR16_k_hi, 7) << "],\n";
+    f << "      \"df2_proxy_range\": [" << jnum(df2_k_lo, 7) << ", " << jnum(df2_k_hi, 7) << "],\n";
+    f << "      \"negative_dMth_count\": " << neg_dMth_crust << ",\n";
+    f << "      \"negative_df2_count\": " << neg_df2_crust << "\n";
+    f << "    }\n";
+    f << "  }\n";
     f << "}\n";
     std::cout << "WROTE " << out_path << " | n0=" << n0_sat << " EA=" << EA_sat
               << " K0=" << K0_sat << " J=" << Jsym_sat << " D0=" << D0_1350
@@ -1736,6 +1866,8 @@ int main(int argc, char** argv) {
               << " maxwell=" << max_maxwell_err
               << " | tov_rows=" << tconv.total_rows << " max_rel_nB=" << tconv.max_rel_nB
               << " wQ_mono=" << tconv.all_mono_wQ
-              << " | Mmax=" << seq_cold.Mmax << " R14=" << seq_cold.R_14 << "\n";
+              << " | core060 Mmax=" << seq_cold_core.Mmax << " R14=" << seq_cold_core.R_14
+              << " crust R14=" << seq_cold_crust.R_14
+              << " | neg_df2 core=" << neg_df2_core << "/12 crust=" << neg_df2_crust << "/12\n";
     return 0;
 }

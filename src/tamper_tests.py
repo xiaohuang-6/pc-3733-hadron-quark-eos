@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""19 adversarial tamper tests for PC-003733 verification artifacts.
+"""22 adversarial tamper tests for PC-003733 verification artifacts.
 
 Copies required repo artifacts into a temporary directory, injects one targeted
 corruption per test, and asserts that validate_repo() rejects EVERY tampered copy.
@@ -13,6 +13,9 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+if not __debug__:
+    raise RuntimeError("Refusing to run under python -O (assertions disabled)")
 
 
 def validate_repo(root):
@@ -113,19 +116,46 @@ def validate_repo(root):
     assert cold_seq["wQ_1n0"] < 0.01, "cold wQ(n0) too large"
     assert cold_seq["wQc_Mmax"] > 0.5, "cold core not quark-dominated"
     for srow in seqs:
+        assert abs(srow["n_min_n0"] - 0.6) < 1e-6, "isentropic baseline n_min_n0 != 0.60"
         assert srow["wQ_monotone"] is True, "isentrope wQ not monotone"
         assert srow["wQc_Mmax"] > 0.5, "core not quark-dominated"
         assert srow["R_14"] > 0.0 and srow["R_16"] > 0.0, "missing R_14/R_16"
 
-    # Verify all 12 ad hoc thermal-supplement rows have real (non-placeholder) R_16 & M_th_BBJ
-    adhoc = eos["adhoc_gamma_th_comparison"]
-    assert len(adhoc) == 12, "adhoc count != 12"
-    mth_by_s = {srow["s_over_nB"]: srow["M_th_BBJ"] for srow in seqs}
-    for row in adhoc:
-        assert row["R_16"] > 0.0, "adhoc R_16 placeholder 0"
-        assert row["M_th_BBJ"] > 0.0, "adhoc M_th_BBJ placeholder 0"
-        assert row["Mmax"] > 0.0, "adhoc Mmax <= 0"
-        assert abs(row["dMth_mic_minus_adhoc"] - (mth_by_s[row["s_over_nB"]] - row["M_th_BBJ"])) < 1e-4, "adhoc dMth mismatch"
+    # Low-density cutoff sensitivity table present for all 5 entropies
+    csens = eos["low_density_cutoff_sensitivity"]
+    assert len(csens) >= 20, "cutoff sensitivity table too small"
+    for crow in csens:
+        assert crow["Mmax"] > 0.0, "cutoff sensitivity missing Mmax"
+        if crow["treatment"].startswith("core_only_") or crow["s_over_nB"] <= 3:
+            assert crow["R_14"] > 0.0 and crow["R_16"] > 0.0 and crow["M_th_BBJ"] > 0.0, (
+                f"cutoff sensitivity missing value for s={crow['s_over_nB']} {crow['treatment']}"
+            )
+        else:
+            # Cold crust attached to hot s/nB=4 core has M_min_core > 2.0 M_sun (no 1.4/1.6 branch)
+            assert crow["M_min_core"] > 2.0, "unexpected s=4 matched crust minimum mass"
+
+    # Verify all 12 ad hoc thermal-supplement rows under BOTH identical low-density treatments
+    for key, expected_nmin in [("adhoc_gamma_th_comparison", 0.6), ("adhoc_gamma_th_matched_crust", 6.25e-7)]:
+        adhoc = eos[key]
+        assert len(adhoc) == 12, f"{key} count != 12"
+        for row in adhoc:
+            assert abs(row["mic_n_min_n0"] - expected_nmin) < 1e-9, f"{key} mic_n_min_n0 wrong"
+            assert abs(row["adhoc_n_min_n0"] - row["mic_n_min_n0"]) < 1e-9, f"{key} mismatched low-density cutoff"
+            assert row["R_16"] > 0.0 and row["mic_R_16"] > 0.0, f"{key} R_16 placeholder 0"
+            assert row["M_th_BBJ"] > 0.0 and row["mic_M_th_BBJ"] > 0.0, f"{key} M_th_BBJ placeholder 0"
+            assert row["Mmax"] > 0.0 and row["mic_Mmax"] > 0.0, f"{key} Mmax <= 0"
+            assert abs(row["dR16_mic_minus_adhoc"] - (row["mic_R_16"] - row["R_16"])) < 1e-4, f"{key} dR16 mismatch"
+            assert abs(row["dMmax_mic_minus_adhoc"] - (row["mic_Mmax"] - row["Mmax"])) < 1e-4, f"{key} dMmax mismatch"
+            assert abs(row["dMth_mic_minus_adhoc"] - (row["mic_M_th_BBJ"] - row["M_th_BBJ"])) < 1e-4, f"{key} dMth mismatch"
+            expected_df2 = -1.5 * (row["mic_R_16"] - row["R_16"]) / row["R_16"]
+            assert abs(row["df2_over_f2_proxy_16"] - expected_df2) < 1e-5, f"{key} df2 mismatch"
+
+    assert eos["adhoc_summary"]["core_only_0p60n0"]["negative_df2_count"] == sum(
+        1 for r in eos["adhoc_gamma_th_comparison"] if r["df2_over_f2_proxy_16"] < 0.0
+    ), "core adhoc neg df2 count mismatch"
+    assert eos["adhoc_summary"]["matched_cold_crust_1e-7fm3"]["negative_df2_count"] == sum(
+        1 for r in eos["adhoc_gamma_th_matched_crust"] if r["df2_over_f2_proxy_16"] < 0.0
+    ), "crust adhoc neg df2 count mismatch"
 
     for row in eos["profile_Ye030_T20_2SC_ablation"]:
         if row["eps_th"] <= 1e-6:
@@ -197,6 +227,9 @@ def run_tamper_suite():
         ("T17_tov_unconverged_nB", "data/crossover_eos_results.json", lambda d: d["tov_table_convergence"].__setitem__("max_rel_nB_err", 0.5)),
         ("T18_nonmonotonic_wQ", "data/crossover_eos_results.json", lambda d: d["tov_isentropic_beta_eq"][0].__setitem__("wQ_monotone", False)),
         ("T19_adhoc_R16_placeholder", "data/crossover_eos_results.json", lambda d: d["adhoc_gamma_th_comparison"][0].__setitem__("R_16", 0.0)),
+        ("T20_adhoc_mismatched_cutoff", "data/crossover_eos_results.json", lambda d: d["adhoc_gamma_th_comparison"][0].__setitem__("adhoc_n_min_n0", 6.25e-7)),
+        ("T21_isentropic_mismatched_cutoff", "data/crossover_eos_results.json", lambda d: d["tov_isentropic_beta_eq"][4].__setitem__("n_min_n0", 0.1)),
+        ("T22_adhoc_crust_mismatched_cutoff", "data/crossover_eos_results.json", lambda d: d["adhoc_gamma_th_matched_crust"][0].__setitem__("adhoc_n_min_n0", 0.6)),
     ]
     rejected = 0
     for name, rel, fn in tests:
@@ -221,7 +254,7 @@ def run_tamper_suite():
                 rejected += 1
                 print(f"  REJECTED {name}")
     print(f"TAMPER_TESTS_REJECTED={rejected}/{len(tests)}")
-    assert rejected == len(tests) == 19
+    assert rejected == len(tests) == 22
 
 
 if __name__ == "__main__":

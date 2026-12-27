@@ -9,7 +9,7 @@ PYC_COUNT=0
 LEAK_HITS=0
 [5/6] Optional full C++17 rebuild check (if g++ available)
 CPP_REPLAY_BYTE_IDENTICAL=OK
-[6/6] Run 19 adversarial tamper tests
+[6/6] Run 22 adversarial tamper tests
   REJECTED T01_lse_hessian_rank1
   REJECTED T02_canonical_saddle_sign
   REJECTED T03_electron_gamma_th
@@ -29,5 +29,8 @@ CPP_REPLAY_BYTE_IDENTICAL=OK
   REJECTED T17_tov_unconverged_nB
   REJECTED T18_nonmonotonic_wQ
   REJECTED T19_adhoc_R16_placeholder
-TAMPER_TESTS_REJECTED=19/19
+  REJECTED T20_adhoc_mismatched_cutoff
+  REJECTED T21_isentropic_mismatched_cutoff
+  REJECTED T22_adhoc_crust_mismatched_cutoff
+TAMPER_TESTS_REJECTED=22/22
 === VERIFY_STATUS=PASS ===
